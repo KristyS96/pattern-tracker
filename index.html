@@ -945,7 +945,7 @@ async function layoutView(v) {
   const p = prog(s);
   const changed = p.geo !== geoSig(s), known = p.geo !== undefined;
   if (s.type === 'chart' || s.type === 'text') {
-    if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 4 || changed))) findRows(v, s.type === 'text' && !(changed && known));
+    if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 5 || changed))) findRows(v, s.type === 'text' && !(changed && known));
     else if (changed && !known) { p.geo = geoSig(s); save(); }
     else if (changed) {
       p.geo = geoSig(s); save();
@@ -990,7 +990,7 @@ function detectGrid(v, ya = 0, yb = v.pg.height) {
     for (const q of reaches) {
       if (y - q < 0 || y + q >= H) continue;
       let c = 0; const ra = (y - q) * W, rb = (y + q) * W;
-      for (let x = x0; x < x1; x += 2) { const l = lum[r + x]; if (l < lum[ra + x] - 18 && l < lum[rb + x] - 18) c++; }
+      for (let x = x0; x < x1; x += 2) { const l = lum[r + x]; if (l < lum[ra + x] - 8 && l < lum[rb + x] - 8) c++; }
       best = Math.max(best, c / (span / 2));
     }
     f[y] = best;
@@ -1035,7 +1035,7 @@ function detectGrid(v, ya = 0, yb = v.pg.height) {
     const cm = colMean(a, b); let runs = 0, inRun = false, total = 0;
     for (let x = x0; x < x1; x++) {
       total += cm[x];
-      const line = x - o >= 0 && x + o < W && cm[x] < cm[x - o] - 8 && cm[x] < cm[x + o] - 8;
+      const line = x - o >= 0 && x + o < W && cm[x] < cm[x - o] - 4 && cm[x] < cm[x + o] - 4;
       if (line && !inRun) runs++; inRun = line;
     }
     if (runs >= 3) return true;
@@ -1140,7 +1140,7 @@ function gridFor(v) {
 }
 function findRows(v, quiet) {
   const s = v.sec, p = prog(s);
-  const L = gridFor(v); p.gv = 4; p.geo = geoSig(s);
+  const L = gridFor(v); p.gv = 5; p.geo = geoSig(s);
   if (L) { p.lines = L; p.how = 'auto'; p.row = clamp(p.row || 1, 1, L.length - 1); if (!quiet) toast(`Found ${L.length - 1} rows in ${s.name}`); }
   else { p.how = 'none'; if (!quiet) toast(`Couldn’t find grid lines in ${s.name}. Use ⋯ to enter the row count or place it by hand.`, 5000); }
   save(); placeBand(v); refreshRows();
@@ -1294,7 +1294,7 @@ function changeAt(s, row) {
 }
 function lumOf(px, n) { const l = new Uint8Array(n); for (let i = 0, j = 0; i < n; i++, j += 4) l[i] = (77 * px[j] + 150 * px[j + 1] + 29 * px[j + 2]) >> 8; return l; }
 // grid-line pixels are darker than the pixels a little to each side (or above and below)
-function lineTest(lum, W, H, o) { return (x, y) => { const i = y * W + x, l = lum[i]; return (x >= o && x < W - o && l < lum[i - o] - 18 && l < lum[i + o] - 18) || (y >= o && y < H - o && l < lum[i - o * W] - 18 && l < lum[i + o * W] - 18); }; }
+function lineTest(lum, W, H, o) { return (x, y) => { const i = y * W + x, l = lum[i]; return (x >= o && x < W - o && l < lum[i - o] - 8 && l < lum[i + o] - 8) || (y >= o && y < H - o && l < lum[i - o * W] - 8 && l < lum[i + o * W] - 8); }; }
 function rowAtFrac(s, p, f) {
   const n = gridRows(p); if (!n) return 1;
   let i = p.lines.findIndex((y, k) => k < n && f < p.lines[k + 1]); if (i < 0) i = n - 1;
