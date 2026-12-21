@@ -80,8 +80,12 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 #lib h3{font-size:20px;margin:28px 0 10px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
 .card{display:block;text-align:left;width:100%;min-height:72px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
-.card b{display:block;line-height:1.25}
-.card small{color:var(--soft);font-size:13px}
+.card{display:grid!important;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center}
+.card .th{width:64px;height:64px;border-radius:8px;object-fit:cover;background:#fff;border:1px solid var(--line);display:block}
+.card .th.none{display:grid;place-items:center;color:var(--teal);font-weight:800;font-size:13px}
+.card span{min-width:0;display:grid;gap:2px}
+.card b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.25;overflow-wrap:anywhere}
+.card small{color:var(--soft);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .crumbs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:10px}
 .crumbs button{min-height:36px;border:0;background:none;color:var(--teal);font-weight:600;padding:0 6px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -289,6 +293,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let DEV = 'd' + uid8();
 try { DEV = localStorage.getItem('pt-dev') || DEV; localStorage.setItem('pt-dev', DEV); } catch (e) {}
 const COLORS = ['#e8452c', '#1f6feb', '#14866d', '#111111', '#ffd400'];
+const niceName = t => String(t || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
 const TYPES = { chart: 'Chart', text: 'Written instructions', key: 'Key / legend', notes: 'Notes' };
 
 /* ---------- small UI helpers ---------- */
@@ -561,7 +566,8 @@ async function loadRecent() {
     $('recent').innerHTML = docs.length ? docs.map(d => {
       const secs = (d.sections || []).length;
       const rows = (d.sections || []).filter(s => s.type === 'chart' || s.type === 'text').map(s => `${s.name} row ${(d.prog && d.prog[s.id] || {}).row || 0}`).slice(0, 2).join(' · ');
-      return `<button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}"><b>${esc(d.title)}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></button>`;
+      const th = typeof d.thumb === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.thumb) ? `<img class="th" alt="" src="${d.thumb}">` : '<span class="th none">PDF</span>';
+      return `<button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}">${th}<span><b>${esc(niceName(d.title))}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></span></button>`;
     }).join('') : '<div class="empty">Nothing in progress yet. Open a pattern PDF below to start.</div>';
   } catch (e) { clearTimeout(timer); $('recent').innerHTML = `<div class="empty">Couldn’t load your projects: ${esc(e.message || e)}</div>`; }
 }
@@ -606,7 +612,7 @@ async function openPattern(file) {
   undoStack = []; selCrop = null; page = 1; activeTab = null;
   $('lib').hidden = true; $('pat').hidden = false; $('back').hidden = false;
   $('setup').hidden = true; $('knit').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
-  $('ttl').textContent = file.title.replace(/\.pdf$/i, '');
+  $('ttl').textContent = niceName(file.title);
   $('status').hidden = false; $('status').textContent = 'Loading your saved sections…';
   window.scrollTo(0, 0);
   hotSave();
@@ -654,7 +660,7 @@ async function openPattern(file) {
   $('notes').value = P.st.notes || '';
   $('status').hidden = true; $('modes').hidden = false;
   setMode(P.st.sections.length ? 'knit' : 'setup');
-  subscribe();
+  subscribe(); makeThumb();
 }
 function subscribe() {
   if (!db || !uid) return;
@@ -702,7 +708,7 @@ function setMode(m) {
   $('mSetup').classList.toggle('on', m === 'setup'); $('mKnit').classList.toggle('on', m === 'knit');
   $('setup').hidden = m !== 'setup'; $('knit').hidden = m !== 'knit';
   $('tools').hidden = m !== 'knit'; $('mkBtn').hidden = m !== 'knit'; $('bbar').hidden = true;
-  selCrop = null; rerender(); hotSave();
+  selCrop = null; rerender(); hotSave(); if (m === 'knit') makeThumb();
 }
 $('mSetup').onclick = () => setMode('setup');
 $('mKnit').onclick = () => { if (!P.st.sections.length) { toast('Crop at least one section first.'); return; } setMode('knit'); };
@@ -848,6 +854,21 @@ async function deleteSection(s) {
   const secs = P.st.sections; secs.splice(secs.indexOf(s), 1);
   secs.forEach(x => { if (x.keyId === s.id) x.keyId = ''; if (x.link === s.id) x.link = ''; }); delete P.st.prog[s.id];
   save(); return true;
+}
+async function makeThumb() {
+  if (!P || !P.loaded) return;
+  const sec = P.st.sections.find(x => x.type === 'chart' && x.crops.length) || P.st.sections.find(x => x.crops.length);
+  const sig = sec ? geoSig(sec) : 'page1';
+  if (P.st.thumb && P.st.thumbSig === sig) return;
+  try {
+    const c = sec ? sec.crops[0] : { page: 1, x: 0, y: 0, w: 1, h: Math.min(1, P.sizes[1].w / P.sizes[1].h) };
+    const bmp = await pageBitmap(c.page, 800), sw = c.w * bmp.width, sh = c.h * bmp.height, side = Math.min(sw, sh);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 128, 128);
+    // square from the middle of the crop
+    ctx.drawImage(bmp, c.x * bmp.width + (sw - side) / 2, c.y * bmp.height + (sh - side) / 2, side, side, 0, 0, 128, 128);
+    P.st.thumb = cv.toDataURL('image/jpeg', .72); P.st.thumbSig = sig; save();
+  } catch (e) {}
 }
 /* ---------- knit view ---------- */
 const views = new Map(); // sid -> {sec, layout, canvas, ink, band}
