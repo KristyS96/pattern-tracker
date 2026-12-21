@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5c56">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Patterns">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Pattern tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121615);--ink:light-dark(#1b1f1e,#e9eeec);--soft:light-dark(#5b6563,#9aa6a3);--panel:light-dark(#eef4f2,#1b2321);--line:light-dark(#d5e0dd,#2c3734);--teal:light-dark(#0f5c56,#5fc4b8);--teal-ink:light-dark(#ffffff,#0b1614);--coral:#ff5a3c;--hl:rgba(255,214,0,.32)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+button.pri{background:var(--teal);color:var(--teal-ink);border-color:var(--teal);font-weight:600}
+button.on{background:var(--teal);color:var(--teal-ink);border-color:var(--teal)}
+button.sm{min-height:36px;padding:0 10px;font-size:14px}
+select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.muted{color:var(--soft)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--teal);color:var(--teal-ink)}
+#top h1{margin:0 8px 0 0;font-size:22px;font-weight:800;line-height:1.05;flex:1 1 180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#top button{background:transparent;color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
+#top #reconn{background:var(--coral);border-color:var(--coral);color:#fff;font-weight:600}
+#top button.on{background:var(--bg);color:var(--teal);border-color:var(--bg)}
+#tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#modes{display:flex;gap:6px}
+.short{display:none}
+@media(min-width:700px){#mkBtn{display:none!important}}
+@media(max-width:699px){
+  #top{gap:6px;padding:6px 10px}
+  #top h1{font-size:18px;flex:1 1 0;margin:0}
+  .long{display:none}.short{display:inline}
+  #back{padding:0 12px;font-size:20px}
+  #tools{display:none;width:100%;flex-wrap:nowrap;overflow-x:auto}
+  #tools.open{display:flex}
+  #tools button{flex:none}
+}
+.sw{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid transparent}
+.sw.on{outline:3px solid var(--bg);outline-offset:1px}
+</style>
+<header id="top">
+  <button id="back" hidden aria-label="Back to library">‹<span class="long"> Library</span></button>
+  <h1 id="ttl">Pattern tracker</h1>
+  <button id="reconn" class="sm" hidden title="Your progress is saved on this device. Sign in to send it to Drive."><span class="long">Sign in to sync</span><span class="short">Sync</span></button>
+  <div id="modes" hidden>
+    <button id="mSetup" class="sm"><span class="long">Set up sections</span><span class="short">Setup</span></button>
+    <button id="mKnit" class="sm">Knit</button>
+  </div>
+  <button id="mkBtn" class="sm" hidden aria-expanded="false">Markup</button>
+  <div id="tools" hidden>
+    <button id="tMove" class="sm on" title="Scroll and move highlighters">Move</button>
+    <button id="tPen" class="sm">Pen</button>
+    <button id="tMark" class="sm">Highlight</button>
+    <button id="tErase" class="sm">Erase</button>
+    <span id="sws"></span>
+    <button id="undo" class="sm" title="Undo last markup change">Undo</button>
+  </div>
+</header>
+
+<style>
+#lib{max-width:1100px;margin:0 auto;padding:20px max(16px,4vw) 60px}
+#lib h2{font-size:32px;line-height:1.05;margin:8px 0 6px}
+#lib h3{font-size:20px;margin:28px 0 10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
+.card{display:block;text-align:left;width:100%;min-height:72px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+.card b{display:block;line-height:1.25}
+.card small{color:var(--soft);font-size:13px}
+.crumbs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:10px}
+.crumbs button{min-height:36px;border:0;background:none;color:var(--teal);font-weight:600;padding:0 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.list{display:grid;gap:6px}
+.item{display:flex;gap:10px;align-items:center;width:100%;text-align:left;min-height:52px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.item .ic{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--panel);color:var(--teal)}
+.item .ic.pdf{background:var(--coral);color:#fff}
+.item span{overflow:hidden;text-overflow:ellipsis}
+.empty{padding:22px;border-radius:12px;background:var(--panel);color:var(--soft)}
+#auth .box{padding:18px;border-radius:14px;background:var(--panel);border:1px solid var(--line);display:grid;gap:10px;margin:10px 0}
+#auth .box h3{margin:0}
+#hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:center;padding:14px 0 6px}
+#hero svg{width:100%;height:auto;max-height:220px}
+@media(max-width:640px){#hero{grid-template-columns:1fr}#hero svg{max-height:140px}}
+</style>
+<main id="lib">
+  <div id="hero">
+    <div>
+      <h2>Your patterns, straight from Drive</h2>
+      <p class="muted">Open a PDF, crop it into charts, instructions and keys, then knit with a row highlighter and counters. Your progress and markup follow you to every device.</p>
+    </div>
+    <svg viewBox="0 0 320 200" aria-hidden="true">
+      <rect x="40" y="18" width="190" height="168" rx="10" fill="var(--panel)" stroke="var(--line)"/>
+      <g fill="var(--teal)" opacity=".85">
+        <rect x="64" y="44" width="14" height="14"/><rect x="92" y="44" width="14" height="14"/><rect x="134" y="44" width="14" height="14"/><rect x="162" y="44" width="14" height="14"/>
+        <rect x="78" y="58" width="14" height="14"/><rect x="106" y="58" width="28" height="14"/><rect x="148" y="58" width="14" height="14"/>
+        <rect x="92" y="72" width="56" height="14"/><rect x="64" y="86" width="14" height="14"/><rect x="176" y="86" width="14" height="14"/>
+        <rect x="78" y="100" width="98" height="14"/><rect x="92" y="114" width="14" height="14"/><rect x="148" y="114" width="14" height="14"/>
+        <rect x="64" y="128" width="28" height="14"/><rect x="162" y="128" width="28" height="14"/>
+      </g>
+      <rect x="54" y="98" width="150" height="18" fill="rgba(255,214,0,.45)" stroke="#e0b800"/>
+      <path d="M232 150 C 262 120, 296 150, 280 176 C 266 196, 236 188, 232 168 Z" fill="var(--coral)"/>
+      <path d="M240 162 C 252 150, 270 156, 276 168 M238 172 C 252 164, 266 170, 270 180" stroke="#fff" stroke-width="3" fill="none" opacity=".7"/>
+      <path d="M232 166 C 210 176, 196 172, 186 160" stroke="var(--coral)" stroke-width="3" fill="none"/>
+    </svg>
+  </div>
+
+  <div id="auth"></div>
+  <h3>In progress</h3>
+  <div id="recent" class="cards"><div class="empty">Loading your projects…</div></div>
+
+  <h3>Browse Drive</h3>
+  <div class="row" style="margin-bottom:10px">
+    <input id="q" type="search" placeholder="Search pattern PDFs by title" aria-label="Search Drive" style="flex:1 1 240px">
+    <button id="qGo" class="pri">Search</button>
+    <button id="homeBtn" class="sm">Patterns home</button>
+    <button id="myDrive" class="sm">My Drive</button>
+    <button id="setHome" class="sm">Make this folder home</button>
+  </div>
+  <div id="crumbs" class="crumbs"></div>
+  <div id="files" class="list"><div class="empty">Connecting to Google Drive…</div></div>
+  <div class="row" style="margin-top:10px"><button id="more" class="sm" hidden>Load more</button></div>
+  <p id="acct" class="muted" style="margin-top:32px;font-size:14px"></p>
+</main>
+
+<style>
+#pat{display:block}
+#status{padding:40px 16px;text-align:center;color:var(--soft)}
+#setup{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:14px max(16px,2vw) 60px;max-width:1400px;margin:0 auto}
+@media(max-width:980px){#setup{grid-template-columns:1fr}}
+#pgbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+#pgwrap{position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;background:#fff;user-select:none;-webkit-user-select:none}
+#pgcv{display:block;width:100%;height:auto}
+.crop{position:absolute;border:2px solid var(--teal);background:color-mix(in srgb,var(--teal) 12%,transparent);cursor:move}
+.crop.sel{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 12%,transparent)}
+.crop i{position:absolute;left:0;top:0;transform:translateY(-100%);background:var(--teal);color:var(--teal-ink);font:600 12px/1.6 Figtree,sans-serif;padding:0 6px;border-radius:4px 4px 0 0;white-space:nowrap;font-style:normal}
+.crop.sel i{background:var(--coral);color:#fff}
+.hd{position:absolute;width:22px;height:22px;background:var(--coral);border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
+#rubber{position:absolute;border:2px dashed var(--coral);background:rgba(255,90,60,.1);pointer-events:none}
+#side h3{margin:0 0 6px;font-size:20px}
+.sec{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:var(--panel);display:grid;gap:8px}
+.sec .row label{font-size:13px;color:var(--soft)}
+.sec .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font-size:13px}
+.chip button{min-height:30px;padding:0 8px;border:0;background:none}
+</style>
+<main id="pat" hidden>
+  <div id="status">Opening pattern…</div>
+
+  <section id="setup" hidden>
+    <div>
+      <div id="pgbar">
+        <button id="pPrev" class="sm">‹ Page</button>
+        <span id="pNum" class="muted"></span>
+        <button id="pNext" class="sm">Page ›</button>
+        <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it.</span>
+      </div>
+      <div id="pgwrap"><canvas id="pgcv"></canvas></div>
+    </div>
+    <aside id="side">
+      <h3>Sections</h3>
+      <p class="muted" style="margin:0 0 10px;font-size:14px">Charts and instructions get a row highlighter and counter. Link a key to a chart to keep it beside the chart.</p>
+      <div id="secList"></div>
+    </aside>
+  </section>
+
+<style>
+#knit{padding:12px max(16px,2vw) 110px;max-width:1500px;margin:0 auto}
+.kh .rc{display:none}
+#cards{display:block!important}
+#toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))!important}
+.kx{display:flex;gap:6px;align-items:center}
+.kx button{min-height:40px;padding:0 10px}
+#bbar{position:fixed;left:0;right:0;bottom:0;z-index:25;display:grid;grid-template-columns:96px minmax(0,1fr) 96px;align-items:center;gap:8px;padding:8px max(10px,calc((100% - 620px) / 2),env(safe-area-inset-left,0px)) calc(8px + env(safe-area-inset-bottom,0px));background:var(--teal);color:var(--teal-ink)}
+#bbar button{min-height:60px;font-size:30px;font-weight:800;border:0;border-radius:14px;background:var(--bg);color:var(--teal)}
+#bMid{min-height:60px!important;background:transparent!important;color:inherit!important;border:1px solid color-mix(in srgb,currentColor 35%,transparent)!important;font-size:inherit!important;font-weight:400!important;text-align:center;line-height:1.15;padding:4px 8px}
+#bbar .tap{display:block;font-size:12px;opacity:.7}
+#bYarn{display:block;font-size:13px;margin-top:2px}
+#bYarn i,.yi{display:inline-block;width:13px;height:13px;border-radius:50%;border:1px solid rgba(255,255,255,.7);box-shadow:0 0 0 1px rgba(0,0,0,.25);margin:0 3px 0 8px;vertical-align:-1px}
+#bWarn{display:block;margin-top:4px;background:var(--coral);color:#fff;border-radius:8px;padding:2px 8px;font-size:13px;font-weight:600}
+.yrow{display:grid;grid-template-columns:52px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.yrow input[type=color]{width:52px;height:44px;padding:2px;border-radius:10px;border:1px solid var(--line)}
+.plan{display:grid;gap:8px}
+.prow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border-radius:12px;background:var(--panel)}
+.prow input{width:5.5em}
+.cmap{display:flex;align-items:center;gap:6px}
+.cmap .cs{width:22px;height:22px;border-radius:6px;border:1px solid var(--line);flex:none}
+#dlgBox h4{margin:8px 0 0;font-size:16px}
+#bbar b{display:block;font-size:24px}
+#bbar small{font-size:13px;opacity:.85}
+@media(max-width:699px){#bbar .tap{display:none}}
+@media(max-width:699px){
+  #knit{padding:8px 10px 110px}
+  #ctrs{gap:6px}
+  .ctr{padding:2px 2px 2px 8px}
+  .ctr input{width:6.5em;font-size:15px}
+  .ctr b{font-size:18px}
+  .kh{flex-wrap:nowrap!important;padding:6px 8px!important}
+  .kh h4{font-size:16px!important;flex:1 1 0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .kh .rc{display:none}
+  .kx{gap:4px}.kx button{min-height:36px;padding:0 8px;font-size:14px}.kx .hlsw{width:32px;min-height:32px}
+}
+#kbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:10px}
+#ctrs{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctr{display:flex;align-items:center;gap:4px;padding:4px 4px 4px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.ctr b{font-size:22px;min-width:2ch;text-align:center}
+.ctr input{min-height:36px;width:9em;border:0;background:transparent;padding:0 4px;font-weight:600}
+#tabs{display:flex;gap:6px;overflow-x:auto}
+#tabs button{flex:none}
+#cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));align-items:start}
+.kc{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel)}
+.kh{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px}
+.kh h4{margin:0;font-size:18px;flex:1 1 120px;line-height:1.2}
+.rc{display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:2px}
+.rc b{min-width:5.5ch;text-align:center;font-size:18px}
+.rc button{min-height:40px;border:0;background:none;font-size:20px;padding:0 12px}
+.kv{position:relative;overflow:auto;background:#fff;max-height:78vh;touch-action:manipulation}
+.kv .stage{position:relative;margin-inline:auto}
+.kv canvas{display:block}
+.kv .ink{position:absolute;inset:0;touch-action:auto}
+.kv.draw .ink{touch-action:none;cursor:crosshair}
+.band{position:absolute;left:0;right:0;border-top:2px solid var(--hlb,#e0b800);border-bottom:2px solid var(--hlb,#e0b800);background:var(--hl);touch-action:none;cursor:ns-resize}
+.shade{position:absolute;left:0;right:0;background:rgba(20,28,26,var(--shd,.28));pointer-events:none}
+.hlsw{width:40px;padding:0!important;border-radius:50%!important;border:3px solid var(--bg)!important;box-shadow:0 0 0 1px var(--line)}
+.pres{display:flex;flex-wrap:wrap;gap:8px}.pres button{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;border:2px solid var(--line)}.pres button.on{outline:3px solid var(--coral);outline-offset:2px}
+#hlPrev{height:44px;border-radius:8px;background:repeating-linear-gradient(90deg,#fff 0 18px,#1b4f80 18px 36px);position:relative;overflow:hidden;border:1px solid var(--line)}
+#hlPrev i{position:absolute;inset:12px 0;border-block:2px solid;font-style:normal}
+.band .grip{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);width:44px;height:22px;border-radius:11px;background:var(--hlb,#e0b800);cursor:ns-resize;touch-action:none}
+.band{pointer-events:none}.band.adj{pointer-events:auto;outline:2px dashed var(--coral)}.band:not(.adj) .grip{display:none}
+.keyin{border-top:1px dashed var(--line);padding:6px 10px 10px}
+.keyin small{color:var(--soft)}
+#notesBox{margin-top:16px}
+#notesBox textarea{width:100%;min-height:110px}
+</style>
+  <section id="knit" hidden>
+    <div id="kbar"><div id="tabs" hidden></div><div id="ctrs"></div></div>
+    <div id="cards"></div>
+    <details id="notesBox"><summary style="min-height:44px;display:flex;align-items:center;font-weight:600">Pattern notes</summary>
+      <textarea id="notes" placeholder="Yarn, needle size, mods, where you left off…"></textarea>
+    </details>
+  </section>
+  <div id="bbar" hidden><button id="bPrev" aria-label="Back one row">−</button><button id="bMid" aria-label="Go to a row"><b id="bRow"></b><small id="bName"></small><span id="bYarn"></span><span id="bWarn" hidden></span><small class="tap">Tap to go to a row</small></button><button id="bNext" aria-label="Next row">+</button></div>
+</main>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(10,16,15,.45);padding:16px}
+#dlgBox.wide{width:min(680px,100%)}
+#dlgBox{max-height:92dvh;overflow:auto;width:min(440px,100%);background:var(--bg);border-radius:16px;padding:18px;display:grid;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+#dlgBox h3{margin:0;font-size:22px}
+#dlgBox label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:min(560px,92vw)}
+@media(max-width:699px){#toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
+</style>
+<div id="pickBar" hidden style="position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:55;display:flex;gap:10px;align-items:center;background:var(--coral);color:#fff;padding:8px 8px 8px 16px;border-radius:12px;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.3)">Tap a square on the chart to add its color <button id="pickNo" class="sm" style="background:#fff;color:var(--coral);border:0">Cancel</button></div>
+<div id="dlg" hidden><form id="dlgBox"></form></div>
+<div id="toast" hidden role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/pdf.worker.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid8 = () => Math.random().toString(36).slice(2, 10);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let DEV = 'd' + uid8();
+try { DEV = localStorage.getItem('pt-dev') || DEV; localStorage.setItem('pt-dev', DEV); } catch (e) {}
+const COLORS = ['#e8452c', '#1f6feb', '#14866d', '#111111', '#ffd400'];
+const TYPES = { chart: 'Chart', text: 'Written instructions', key: 'Key / legend', notes: 'Notes' };
+
+/* ---------- small UI helpers ---------- */
+let toastT;
+function toast(msg, ms = 3200) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
+function dialog(title, fields, okText = 'Save') {
+  return new Promise(res => {
+    const box = $('dlgBox');
+    box.innerHTML = `<h3>${esc(title)}</h3>` + fields.map(f => f.type === 'select'
+      ? `<label>${esc(f.label)}<select id="dl_${f.id}">${f.options.map(o => `<option value="${esc(o[0])}"${o[0] === f.value ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`
+      : f.type === 'msg' ? `<p style="margin:0">${esc(f.text)}</p>`
+      : `<label>${esc(f.label)}<input type="text" id="dl_${f.id}" value="${esc(f.value || '')}"></label>`).join('') +
+      `<div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">${esc(okText)}</button></div>`;
+    $('dlg').hidden = false;
+    const first = box.querySelector('input,select'); first && first.focus();
+    const done = v => { $('dlg').hidden = true; box.onsubmit = null; res(v); };
+    $('dlNo').onclick = () => done(null);
+    box.onsubmit = e => { e.preventDefault(); const out = {}; fields.forEach(f => { if (f.id) out[f.id] = $('dl_' + f.id).value; }); done(out); };
+  });
+}
+
+/* ---------- Google sign-in ---------- */
+const SCOPES = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+let CLIENT_ID = (window.PT_CONFIG && PT_CONFIG.clientId) || lsGet('pt-client-id', '');
+let token = null, tokenExp = 0, tokenClient = null, waiters = [];
+{ const t = lsGet('pt-token', null); if (t && t.exp > Date.now() + 60000) { token = t.token; tokenExp = t.exp; } }
+const signedIn = () => !!token && Date.now() < tokenExp;
+function gisLoaded() {
+  return new Promise(res => { if (window.google?.accounts?.oauth2) return res(true); let n = 0; const t = setInterval(() => { if (window.google?.accounts?.oauth2 || ++n > 150) { clearInterval(t); res(!!window.google?.accounts?.oauth2); } }, 100); });
+}
+async function initAuth() {
+  if (tokenClient || !CLIENT_ID) return;
+  if (!(await gisLoaded())) return;
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID, scope: SCOPES,
+    callback: r => {
+      if (r.error) { waiters.splice(0).forEach(w => w.rej(new Error(r.error_description || r.error))); return; }
+      token = r.access_token; tokenExp = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000; lsSet('pt-token', { token, exp: tokenExp });
+      waiters.splice(0).forEach(w => w.res(token)); onSignedIn();
+    },
+    error_callback: e => waiters.splice(0).forEach(w => w.rej(Object.assign(new Error(e && e.type === 'popup_closed' ? 'Sign-in window was closed.' : 'Google sign-in didn’t finish.'), { code: 'auth' })))
+  });
+}
+// must be called from a tap: browsers block the Google window otherwise
+function signIn() {
+  return new Promise(async (res, rej) => {
+    await initAuth();
+    if (!tokenClient) return rej(Object.assign(new Error('Google sign-in didn’t load. Check your connection and the client ID.'), { code: 'auth' }));
+    waiters.push({ res, rej }); tokenClient.requestAccessToken({ prompt: lsGet('pt-was-in', false) ? '' : 'consent' });
+  });
+}
+$('reconn').onclick = () => signIn().then(() => flush()).catch(e => toast(errText(e), 5000));
+function signOut() {
+  try { if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {}); } catch (e) {}
+  token = null; tokenExp = 0; lsSet('pt-token', null); lsSet('pt-was-in', false); renderAuth(); $('reconn').hidden = true;
+}
+function tokenGone() { token = null; tokenExp = 0; lsSet('pt-token', null); renderAuth(); }
+async function gfetch(url, opts = {}) {
+  if (!signedIn()) { tokenGone(); throw Object.assign(new Error('Sign in with Google to continue.'), { code: 'auth' }); }
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } });
+  if (r.status === 401) { tokenGone(); throw Object.assign(new Error('Your Google sign-in ran out. Tap “Sign in with Google”.'), { code: 'auth' }); }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).error.message; } catch (e) {} throw Object.assign(new Error(m || ('Google Drive error ' + r.status)), { status: r.status }); }
+  return r;
+}
+function errText(e) { return (e && e.message) || 'Something went wrong talking to Google Drive.'; }
+
+/* ---------- Google Drive: your pattern files ---------- */
+const DAPI = 'https://www.googleapis.com/drive/v3/files', UAPI = 'https://www.googleapis.com/upload/drive/v3/files';
+async function driveList(q, pageToken, pageSize = 100) {
+  const u = new URL(DAPI);
+  u.search = new URLSearchParams({ q: q + ' and trashed = false', fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,shortcutDetails)', pageSize, orderBy: 'folder,name_natural', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', ...(pageToken ? { pageToken } : {}) });
+  const j = await (await gfetch(u)).json();
+  return { nextPageToken: j.nextPageToken, files: (j.files || []).map(f => ({ ...f, title: f.name, fileSize: f.size })) };
+}
+async function driveDownload(id, onProgress) {
+  const r = await gfetch(`${DAPI}/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+  const total = +r.headers.get('Content-Length') || 0;
+  if (!r.body || !r.body.getReader) return new Uint8Array(await r.arrayBuffer());
+  const rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onProgress && onProgress(got, total); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+
+/* ---------- your progress: a private app folder in your Drive, with a copy on this device ---------- */
+// Files: p_<patternId>.json (sections, rows, counters, yarns), ink_<patternId>.json (markup), settings.json
+const appFiles = new Map(); let appListed = null;
+async function appList(force) {
+  if (appListed && !force) return appListed;
+  appListed = (async () => {
+    let pt = null; const seenNames = new Set();
+    do {
+      const u = new URL(DAPI); u.search = new URLSearchParams({ spaces: 'appDataFolder', fields: 'nextPageToken,files(id,name,modifiedTime)', pageSize: 1000, ...(pt ? { pageToken: pt } : {}) });
+      const j = await (await gfetch(u)).json();
+      (j.files || []).forEach(f => { if (!seenNames.has(f.name)) { seenNames.add(f.name); appFiles.set(f.name, f); } }); pt = j.nextPageToken;
+    } while (pt);
+    return appFiles;
+  })();
+  try { return await appListed; } catch (e) { appListed = null; throw e; }
+}
+const localGet = n => lsGet('pt-doc:' + n, null);
+const localPut = (n, v) => lsSet('pt-doc:' + n, v);
+let dirty = new Set(lsGet('pt-dirty', []));
+const saveDirty = () => lsSet('pt-dirty', [...dirty]);
+async function appGet(name) {
+  const loc = localGet(name);
+  try {
+    await appList(); const f = appFiles.get(name);
+    if (!f) return loc;
+    if (dirty.has(name) && loc) return loc; // this device has newer, unsent changes
+    const j = await (await gfetch(`${DAPI}/${f.id}?alt=media`)).json(); localPut(name, j); return j;
+  } catch (e) { if (loc) return loc; if (e.code === 'auth' || !navigator.onLine) return null; throw e; }
+}
+function appPut(name, obj) { localPut(name, obj); dirty.add(name); saveDirty(); flushSoon(); }
+let flushT, flushing = false, offlineWarned = false;
+function flushSoon() { clearTimeout(flushT); flushT = setTimeout(flush, 500); }
+async function flush() {
+  if (flushing || !dirty.size || !signedIn() || !navigator.onLine) { if (dirty.size && !offlineWarned && P) { offlineWarned = true; toast('Saved on this device. It will sync to Drive when you’re back online and signed in.', 5000); } return; }
+  flushing = true;
+  try {
+    await appList();
+    for (const name of [...dirty]) { const obj = localGet(name); if (obj) await upload(name, obj); dirty.delete(name); saveDirty(); }
+    offlineWarned = false;
+  } catch (e) { if (!offlineWarned) { offlineWarned = true; toast('Saved on this device. Couldn’t reach Drive yet: ' + errText(e), 5000); } }
+  finally { flushing = false; }
+}
+async function upload(name, obj) {
+  const body = JSON.stringify(obj), f = appFiles.get(name); let r;
+  if (f) r = await gfetch(`${UAPI}/${f.id}?uploadType=media&fields=id,name,modifiedTime`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+  else {
+    const b = 'pt' + uid8();
+    const mp = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+    r = await gfetch(`${UAPI}?uploadType=multipart&fields=id,name,modifiedTime`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: mp });
+  }
+  const meta = await r.json(); appFiles.set(name, meta);
+  watchers.forEach(w => { if (w.name === name) w.mod = meta.modifiedTime; });
+}
+addEventListener('online', flush);
+// other devices: check Drive when the app comes back to the front, and every 30 s while open
+const watchers = new Set();
+function watch(name, cb) { const w = { name, cb, mod: (appFiles.get(name) || {}).modifiedTime }; watchers.add(w); return () => watchers.delete(w); }
+async function poll() {
+  if (!watchers.size || !signedIn() || document.hidden || !navigator.onLine) return;
+  try {
+    await appList(true);
+    for (const w of watchers) {
+      const f = appFiles.get(w.name); if (!f || f.modifiedTime === w.mod || dirty.has(w.name)) continue;
+      w.mod = f.modifiedTime; const j = await (await gfetch(`${DAPI}/${f.id}?alt=media`)).json(); localPut(w.name, j); w.cb(j);
+    }
+  } catch (e) {}
+}
+setInterval(poll, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); flush(); } });
+
+// the small "db" the rest of the app talks to
+const snapOf = (id, v) => ({ exists: v != null, id, data: () => v, metadata: { fromCache: false } });
+const inkFiles = new Map();
+async function inkLoad(fid) { if (!inkFiles.has(fid)) inkFiles.set(fid, (await appGet(`ink_${fid}.json`)) || { pages: {} }); return inkFiles.get(fid); }
+const db = {
+  doc(path) {
+    const m = path.match(/\/ink\/([^/]+)\/pg_(\d+)$/);
+    if (m) return { async set(v) { const f = await inkLoad(m[1]); f.pages[m[2]] = v; appPut(`ink_${m[1]}.json`, f); } };
+    const name = path.split('/').pop() + '.json';
+    return {
+      async get() { return snapOf(name, await appGet(name)); },
+      async set(v) { appPut(name, v); },
+      onSnapshot(cb) { return watch(name, j => cb(snapOf(name, j))); }
+    };
+  },
+  collection(path) {
+    const m = path.match(/\/ink\/([^/]+)$/);
+    const pagesOf = f => ({ docs: Object.entries(f.pages || {}).map(([k, v]) => snapOf('pg_' + k, v)) });
+    if (m) return {
+      async get() { return pagesOf(await inkLoad(m[1])); },
+      onSnapshot(cb) { return watch(`ink_${m[1]}.json`, j => { inkFiles.set(m[1], j); cb(pagesOf(j)); }); }
+    };
+    return {
+      async get() {
+        try { await appList(true); } catch (e) { if (e.code === 'auth') throw e; }
+        const names = new Set([...appFiles.keys(), ...Object.keys(localStorage).filter(k => k.startsWith('pt-doc:')).map(k => k.slice(7))]);
+        const docs = await Promise.all([...names].filter(n => /^p_.*\.json$/.test(n)).map(async n => snapOf(n, await appGet(n).catch(() => localGet(n)))));
+        return { docs };
+      }
+    };
+  }
+};
+const uid = 'me';
+const ready = initAuth();
+
+/* ---------- local PDF cache (per device, optional) ---------- */
+const idb = (() => { let p; return () => p || (p = new Promise((res) => { try { const r = indexedDB.open('pattern-tracker', 1); r.onupgradeneeded = () => r.result.createObjectStore('pdf'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } })); })();
+async function cacheGet(k) { const d = await idb(); if (!d) return null; return new Promise(res => { try { const q = d.transaction('pdf').objectStore('pdf').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); }
+async function cachePut(k, v) { const d = await idb(); if (!d) return; try { d.transaction('pdf', 'readwrite').objectStore('pdf').put(v, k); } catch (e) {} }
+
+/* ---------- library ---------- */
+const home = () => (() => { try { return JSON.parse(localStorage.getItem('pt-home')) || { id: 'root', title: 'My Drive' }; } catch (e) { return { id: 'root', title: 'My Drive' }; } })();
+let folderStack = [home()], pageToken = null, listMode = 'folder';
+function fileRow(f) {
+  const isShortcut = f.mimeType === 'application/vnd.google-apps.shortcut';
+  const tm = isShortcut ? (f.shortcutDetails || {}).targetMimeType : f.mimeType;
+  const isFolder = tm === 'application/vnd.google-apps.folder';
+  const isPdf = tm === 'application/pdf';
+  if (!isFolder && !isPdf) return '';
+  const id = isShortcut ? (f.shortcutDetails || {}).targetFileId : f.id;
+  return `<button class="item" data-kind="${isFolder ? 'folder' : 'pdf'}" data-id="${esc(id)}" data-title="${esc(f.title)}" data-mod="${esc(f.modifiedTime || '')}" data-size="${esc(f.fileSize || '')}">
+    <span class="ic ${isFolder ? '' : 'pdf'}">${isFolder ? 'DIR' : 'PDF'}</span><span>${esc(f.title)}</span>
+    ${isPdf && f.fileSize ? `<small class="muted" style="margin-left:auto;flex:none">${(f.fileSize / 1048576).toFixed(1)} MB</small>` : ''}</button>`;
+}
+function renderCrumbs() {
+  $('crumbs').innerHTML = listMode === 'search' ? `<span class="muted">Search results</span>` :
+    folderStack.map((f, i) => `${i ? '<span class="muted">›</span>' : ''}<button data-i="${i}">${esc(f.title)}</button>`).join('');
+}
+async function listFolder(append = false) {
+  await ready;
+  listMode = 'folder'; renderCrumbs();
+  const cur = folderStack[folderStack.length - 1];
+  if (!append) { $('files').innerHTML = '<div class="empty">Loading…</div>'; pageToken = null; }
+  const query = `'${cur.id}' in parents and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/pdf' or mimeType = 'application/vnd.google-apps.shortcut')`;
+  if (!signedIn()) { $('files').innerHTML = '<div class="empty">Sign in with Google to see your Drive.</div>'; return; }
+  try {
+    const p = await driveList(query, append ? pageToken : null);
+    showFiles(p, append);
+  } catch (e) { $('files').innerHTML = `<div class="empty">${esc(errText(e))}</div>`; }
+}
+async function search() {
+  const term = $('q').value.trim(); if (!term) return listFolder();
+  await ready; listMode = 'search'; renderCrumbs();
+  $('files').innerHTML = '<div class="empty">Searching…</div>';
+  try {
+    const p = await driveList(`name contains '${term.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' and mimeType = 'application/pdf'`, null, 50);
+    pageToken = null; showFiles(p, false); $('more').hidden = true;
+  } catch (e) { $('files').innerHTML = `<div class="empty">${esc(errText(e))}</div>`; }
+}
+let seen = new Set();
+function showFiles(p, append) {
+  const files = (p && p.files) || [];
+  if (!append) seen = new Set();
+  const fresh = files.filter(f => !seen.has(f.id) && seen.add(f.id));
+  fresh.sort((a, b) => (b.mimeType.includes('folder') - a.mimeType.includes('folder')) || a.title.localeCompare(b.title));
+  const html = fresh.map(fileRow).join('');
+  if (append) $('files').insertAdjacentHTML('beforeend', html);
+  else $('files').innerHTML = html || '<div class="empty">No folders or PDFs here.</div>';
+  pageToken = p && p.nextPageToken || null;
+  $('more').hidden = !(pageToken && fresh.length);
+}
+$('files').addEventListener('click', e => {
+  const b = e.target.closest('.item'); if (!b) return;
+  if (b.dataset.kind === 'folder') { folderStack.push({ id: b.dataset.id, title: b.dataset.title }); listFolder(); }
+  else openPattern({ id: b.dataset.id, title: b.dataset.title, modifiedTime: b.dataset.mod, size: +b.dataset.size || 0 });
+});
+$('crumbs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; folderStack = folderStack.slice(0, +b.dataset.i + 1); listFolder(); });
+$('more').onclick = () => listFolder(true);
+$('qGo').onclick = search;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+$('homeBtn').onclick = () => { folderStack = [home()]; $('q').value = ''; listFolder(); };
+$('setHome').onclick = () => { const cur = folderStack[folderStack.length - 1]; lsSet('pt-home', cur); folderStack = [cur]; renderCrumbs(); toast(`“${cur.title}” is now your patterns home`); };
+$('myDrive').onclick = () => { folderStack = [{ id: 'root', title: 'My Drive' }]; $('q').value = ''; listFolder(); };
+
+async function loadRecent() {
+  await ready;
+  if (!signedIn() && !Object.keys(localStorage).some(k => k.startsWith('pt-doc:p_'))) { $('recent').innerHTML = '<div class="empty">Sign in with Google to see your projects.</div>'; return; }
+  const timer = setTimeout(() => { $('recent').innerHTML = '<div class="empty">Still loading your projects…</div>'; }, 10000);
+  try {
+    const snap = await db.collection('data/users/' + uid).get();
+    clearTimeout(timer);
+    const docs = snap.docs.map(d => d.data()).filter(d => d && d.kind === 'pattern').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    $('recent').innerHTML = docs.length ? docs.map(d => {
+      const secs = (d.sections || []).length;
+      const rows = (d.sections || []).filter(s => s.type === 'chart' || s.type === 'text').map(s => `${s.name} row ${(d.prog && d.prog[s.id] || {}).row || 0}`).slice(0, 2).join(' · ');
+      return `<button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}"><b>${esc(d.title)}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></button>`;
+    }).join('') : '<div class="empty">Nothing in progress yet. Open a pattern PDF below to start.</div>';
+  } catch (e) { clearTimeout(timer); $('recent').innerHTML = `<div class="empty">Couldn’t load your projects: ${esc(e.message || e)}</div>`; }
+}
+$('recent').addEventListener('click', e => { const b = e.target.closest('.card[data-id]'); if (b) openPattern({ id: b.dataset.id, title: b.dataset.title }); });
+
+/* ---------- pattern state ---------- */
+const HL_PRESETS = [['#ffd400', 'Yellow'], ['#ff5fa2', 'Pink'], ['#3ddc84', 'Green'], ['#4aa8ff', 'Blue'], ['#ff8a00', 'Orange'], ['#b26bff', 'Lilac'], ['#ff3b30', 'Red'], ['#ffffff', 'White']];
+let prefs = { hl: { c: '#ffd400', a: .32, sh: .28 } };
+const prefsP = ready.then(async () => { if (!db || !uid) return; try { const d = await db.doc(`data/users/${uid}/settings`).get(); if (d.exists && d.data().hl) prefs = JSON.parse(JSON.stringify(d.data())); } catch (e) {} });
+function savePrefs() { if (db && uid) db.doc(`data/users/${uid}/settings`).set({ kind: 'settings', ...JSON.parse(JSON.stringify(prefs)) }).catch(() => toast('Couldn’t save your colors')); }
+const hex2rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgba = (h, a) => `rgba(${hex2rgb(h).join(',')},${a})`;
+const darker = h => '#' + hex2rgb(h).map(x => Math.round(x * .7).toString(16).padStart(2, '0')).join('');
+const hlOf = s => s.hl || prefs.hl;
+function applyHL(el, hl) { el.style.setProperty('--hl', rgba(hl.c, hl.a)); el.style.setProperty('--hlb', hl.c.toLowerCase() === '#ffffff' ? '#7a8582' : darker(hl.c)); el.style.setProperty('--shd', hl.sh); }
+let P = null;          // { file, pdf, sizes[], st (saved state), ink{page:[strokes]} }
+let mode = 'knit', tool = 'move', color = COLORS[0], page = 1, selCrop = null, activeTab = null;
+let unsubs = [], undoStack = [];
+const pageCache = new Map();
+
+function blankState(file) { return { kind: 'pattern', fileId: file.id, title: file.title, sections: [], prog: {}, counters: [{ id: 'c1', name: 'Repeats', v: 0 }], notes: '', updatedAt: Date.now(), rev: 0, dev: DEV }; }
+const docPath = () => `data/users/${uid}/p_${P.file.id}`;
+const inkPath = () => `data/users/${uid}/ink/${P.file.id}`;
+
+let saveT;
+function save() {
+  if (!P || !P.loaded) return;
+  P.st.updatedAt = Date.now(); P.st.rev = (P.st.rev || 0) + 1; P.st.dev = DEV;
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => { if (!db || !uid) return; try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) { toast('Couldn’t save progress: ' + (e.message || e)); } }, 600);
+}
+const inkT = {};
+function saveInk(pg) {
+  clearTimeout(inkT[pg]);
+  inkT[pg] = setTimeout(async () => { if (!db || !uid) return; try { await db.doc(`${inkPath()}/pg_${pg}`).set({ page: pg, strokes: P.ink[pg] || [], dev: DEV, at: Date.now() }); } catch (e) { toast('Couldn’t save markup: ' + (e.message || e)); } }, 700);
+}
+
+async function openPattern(file) {
+  await ready;
+  closePattern();
+  P = { file, ink: {}, loaded: false };
+  undoStack = []; selCrop = null; page = 1; activeTab = null;
+  $('lib').hidden = true; $('pat').hidden = false; $('back').hidden = false;
+  $('setup').hidden = true; $('knit').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
+  $('ttl').textContent = file.title.replace(/\.pdf$/i, '');
+  $('status').hidden = false; $('status').textContent = 'Loading your saved sections…';
+  window.scrollTo(0, 0);
+  hotSave();
+  const mine = P;
+  // state
+  const stP = (async () => {
+    if (!db || !uid) return blankState(file);
+    const s = await db.doc(`data/users/${uid}/p_${file.id}`).get();
+    return s.exists ? { ...blankState(file), ...JSON.parse(JSON.stringify(s.data())) } : blankState(file);
+  })();
+  const inkP = (async () => {
+    if (!db || !uid) return {};
+    const s = await db.collection(`data/users/${uid}/ink/${file.id}`).get();
+    const out = {}; s.docs.forEach(d => { const v = d.data(); if (v && v.page) out[v.page] = JSON.parse(JSON.stringify(v.strokes || [])); }); return out;
+  })();
+  // pdf
+  let bytes = null;
+  try {
+    const c = await cacheGet(file.id);
+    if (c && (!file.modifiedTime || c.mod === file.modifiedTime)) bytes = c.bytes;
+    if (!bytes) {
+      $('status').textContent = 'Downloading the PDF from Google Drive…';
+      bytes = await driveDownload(file.id, (got, total) => { if (P === mine) $('status').textContent = `Downloading the PDF from Google Drive… ${(got / 1048576).toFixed(1)}${total ? ' of ' + (total / 1048576).toFixed(1) : ''} MB`; });
+      if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error('That file isn’t a PDF.');
+      cachePut(file.id, { bytes, mod: file.modifiedTime || '' });
+    }
+  } catch (e) {
+    if (P !== mine) return;
+    $('status').innerHTML = `${esc(errText(e))}<br><br><a href="https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view">Open it in Google Drive</a>`;
+    return;
+  }
+  if (P !== mine) return;
+  $('status').textContent = 'Reading the PDF…';
+  try {
+    P.pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    P.sizes = [];
+    for (let i = 1; i <= P.pdf.numPages; i++) { const pg = await P.pdf.getPage(i); const vp = pg.getViewport({ scale: 1 }); P.sizes[i] = { w: vp.width, h: vp.height }; }
+  } catch (e) { $('status').textContent = 'This PDF couldn’t be read: ' + (e.message || e); return; }
+  try { P.st = await stP; P.ink = await inkP; }
+  catch (e) { P.st = blankState(file); toast('Couldn’t load saved progress; changes won’t save until it loads.'); return; }
+  if (P !== mine) return;
+  P.st.title = file.title;
+  await prefsP;
+  P.loaded = true;
+  $('notes').value = P.st.notes || '';
+  $('status').hidden = true; $('modes').hidden = false;
+  setMode(P.st.sections.length ? 'knit' : 'setup');
+  subscribe();
+}
+function subscribe() {
+  if (!db || !uid) return;
+  try {
+    const u1 = db.doc(docPath()).onSnapshot(s => {
+      if (!P || !s.exists) return; const d = s.data();
+      if (d.dev !== DEV && (d.rev || 0) > (P.st.rev || 0) && (d.updatedAt || 0) > (P.st.updatedAt || 0)) {
+        P.st = { ...P.st, ...JSON.parse(JSON.stringify(d)) }; $('notes').value = P.st.notes || ''; rerender(); toast('Updated from your other device');
+      }
+    }, () => {});
+    const u2 = db.collection(inkPath()).onSnapshot(s => {
+      if (!P) return; let ch = false;
+      s.docs.forEach(d => { const v = d.data(); if (v && v.dev !== DEV && v.page) { P.ink[v.page] = JSON.parse(JSON.stringify(v.strokes || [])); ch = true; } });
+      if (ch) redrawInk();
+    }, () => {});
+    unsubs = [u1, u2].filter(f => typeof f === 'function');
+  } catch (e) {}
+}
+function closePattern() { unsubs.forEach(f => { try { f(); } catch (e) {} }); unsubs = []; pageCache.clear(); P = null; }
+$('back').onclick = () => {
+  closePattern(); $('bbar').hidden = true; $('mkBtn').hidden = true; $('pat').hidden = true; $('lib').hidden = false; $('back').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
+  $('ttl').textContent = 'Pattern tracker'; hotSave(); loadRecent();
+};
+
+/* ---------- page rendering ---------- */
+async function pageBitmap(n, px) {
+  const bucket = clamp(Math.ceil(px / 800) * 800, 800, 4800);
+  const key = n + ':' + bucket;
+  if (pageCache.has(key)) return pageCache.get(key);
+  const pr = (async () => {
+    const pg = await P.pdf.getPage(n);
+    const vp = pg.getViewport({ scale: bucket / P.sizes[n].w });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+    return c;
+  })();
+  pageCache.set(key, pr);
+  if (pageCache.size > 24) pageCache.delete(pageCache.keys().next().value);
+  return pr;
+}
+
+function setMode(m) {
+  mode = m;
+  $('mSetup').classList.toggle('on', m === 'setup'); $('mKnit').classList.toggle('on', m === 'knit');
+  $('setup').hidden = m !== 'setup'; $('knit').hidden = m !== 'knit';
+  $('tools').hidden = m !== 'knit'; $('mkBtn').hidden = m !== 'knit'; $('bbar').hidden = true;
+  selCrop = null; rerender(); hotSave();
+}
+$('mSetup').onclick = () => setMode('setup');
+$('mKnit').onclick = () => { if (!P.st.sections.length) { toast('Crop at least one section first.'); return; } setMode('knit'); };
+function rerender() { if (!P || !P.loaded) return; if (mode === 'setup') { drawSetupPage(); renderSecList(); } else renderKnit(); }
+
+/* ---------- setup: page view with crops ---------- */
+async function drawSetupPage() {
+  const n = P.pdf.numPages; page = clamp(page, 1, n);
+  $('pNum').textContent = `Page ${page} of ${n}`;
+  $('pPrev').disabled = page <= 1; $('pNext').disabled = page >= n;
+  const wrap = $('pgwrap'), cv = $('pgcv');
+  const W = wrap.clientWidth || 800, dpr = window.devicePixelRatio || 1;
+  const bmp = await pageBitmap(page, W * dpr);
+  cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0);
+  drawCropBoxes();
+}
+function drawCropBoxes() {
+  const wrap = $('pgwrap');
+  wrap.querySelectorAll('.crop,.hd').forEach(e => e.remove());
+  P.st.sections.forEach(s => s.crops.forEach((c, ci) => {
+    if (c.page !== page) return;
+    const d = document.createElement('div');
+    const sel = selCrop && selCrop.sid === s.id && selCrop.ci === ci;
+    d.className = 'crop' + (sel ? ' sel' : '');
+    Object.assign(d.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+    d.dataset.sid = s.id; d.dataset.ci = ci;
+    const lab = document.createElement('i'); lab.textContent = s.name + (s.crops.length > 1 ? ` (${ci + 1}/${s.crops.length})` : ''); d.appendChild(lab);
+    wrap.appendChild(d);
+    if (sel) [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([hx, hy]) => {
+      const h = document.createElement('div'); h.className = 'hd'; h.dataset.hx = hx; h.dataset.hy = hy;
+      h.style.left = (c.x + c.w * hx) * 100 + '%'; h.style.top = (c.y + c.h * hy) * 100 + '%'; wrap.appendChild(h);
+    });
+  }));
+}
+$('pPrev').onclick = () => { page--; selCrop = null; drawSetupPage(); };
+$('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
+
+{ // crop drawing / moving / resizing
+  const wrap = $('pgwrap'); let drag = null;
+  const pt = e => { const r = wrap.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) }; };
+  wrap.addEventListener('pointerdown', e => {
+    if (!P || mode !== 'setup') return;
+    const p = pt(e); wrap.setPointerCapture(e.pointerId);
+    const hd = e.target.closest('.hd'), box = e.target.closest('.crop');
+    if (hd && selCrop) { const c = findCrop(selCrop); drag = { kind: 'resize', hx: +hd.dataset.hx, hy: +hd.dataset.hy, c, o: { ...c } }; return; }
+    if (box) {
+      selCrop = { sid: box.dataset.sid, ci: +box.dataset.ci }; drawCropBoxes();
+      const c = findCrop(selCrop); drag = { kind: 'move', c, o: { ...c }, p0: p }; return;
+    }
+    selCrop = null; drawCropBoxes();
+    const r = document.createElement('div'); r.id = 'rubber'; wrap.appendChild(r);
+    drag = { kind: 'new', p0: p, r };
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (!drag) return; const p = pt(e);
+    if (drag.kind === 'new') {
+      const x = Math.min(p.x, drag.p0.x), y = Math.min(p.y, drag.p0.y), w = Math.abs(p.x - drag.p0.x), h = Math.abs(p.y - drag.p0.y);
+      Object.assign(drag.r.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' }); drag.cur = { x, y, w, h };
+    } else if (drag.kind === 'move') {
+      drag.c.x = clamp(drag.o.x + p.x - drag.p0.x, 0, 1 - drag.o.w); drag.c.y = clamp(drag.o.y + p.y - drag.p0.y, 0, 1 - drag.o.h); drawCropBoxes();
+    } else {
+      const o = drag.o; let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+      if (drag.hx) x2 = p.x; else x1 = p.x; if (drag.hy) y2 = p.y; else y1 = p.y;
+      drag.c.x = Math.min(x1, x2); drag.c.y = Math.min(y1, y2); drag.c.w = Math.max(.02, Math.abs(x2 - x1)); drag.c.h = Math.max(.01, Math.abs(y2 - y1)); drawCropBoxes();
+    }
+  });
+  const end = async () => {
+    if (!drag) return; const d = drag; drag = null;
+    if (d.kind === 'new') {
+      d.r.remove();
+      if (d.cur && d.cur.w > .03 && d.cur.h > .015) await newCrop({ page, ...round4(d.cur) });
+    } else { Object.assign(d.c, round4(d.c)); save(); renderSecList(); }
+  };
+  wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
+}
+const round4 = c => ({ x: +c.x.toFixed(4), y: +c.y.toFixed(4), w: +c.w.toFixed(4), h: +c.h.toFixed(4) });
+const findCrop = s => { const sec = P.st.sections.find(x => x.id === s.sid); return sec && sec.crops[s.ci]; };
+async function newCrop(crop) {
+  const secs = P.st.sections;
+  const guessType = secs.some(s => s.type === 'chart') ? 'text' : 'chart';
+  const v = await dialog('New crop', [
+    { id: 'target', label: 'Add this crop to', type: 'select', value: 'new', options: [['new', 'A new section'], ...secs.map(s => [s.id, `Continue “${s.name}”`])] },
+    { id: 'name', label: 'Section name (new sections)', value: guessType === 'chart' ? 'Chart A' : 'Instructions' },
+    { id: 'type', label: 'Type', type: 'select', value: guessType, options: Object.entries(TYPES) }
+  ], 'Add');
+  if (!v) { drawCropBoxes(); return; }
+  if (v.target !== 'new') { const s = secs.find(x => x.id === v.target); s.crops.push(crop); }
+  else {
+    const s = { id: 's' + uid8(), name: v.name.trim() || TYPES[v.type], type: v.type, dir: v.type === 'chart' ? 'up' : 'down', crops: [crop], show: true, keyId: '', link: '', zoom: 1, dim: true };
+    if (v.type === 'key') { const ch = secs.find(x => x.type === 'chart' && !x.keyId); if (ch) { ch.keyId = s.id; s.show = false; } }
+    secs.push(s);
+  }
+  save(); drawCropBoxes(); renderSecList();
+}
+
+/* ---------- setup: section list ---------- */
+function renderSecList() {
+  const secs = P.st.sections;
+  if (!secs.length) { $('secList').innerHTML = '<div class="empty">No sections yet. Drag a box around a chart or block of instructions on the page.</div>'; return; }
+  const opt = (list, val) => list.map(([v, t]) => `<option value="${esc(v)}"${v === val ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  $('secList').innerHTML = secs.map((s, i) => `<div class="sec" data-sid="${esc(s.id)}">
+    <input type="text" id="nm_${esc(s.id)}" data-f="name" value="${esc(s.name)}" aria-label="Section name">
+    <div class="g2">
+      <label class="muted" style="display:grid;font-size:13px">Type<select data-f="type" id="ty_${esc(s.id)}">${opt(Object.entries(TYPES), s.type)}</select></label>
+      <label class="muted" style="display:grid;font-size:13px">Rows read<select data-f="dir" id="dr_${esc(s.id)}">${opt([['up', 'Bottom to top'], ['down', 'Top to bottom']], s.dir)}</select></label>
+      ${s.type === 'chart' ? `<label class="muted" style="display:grid;font-size:13px">Key shown with it<select data-f="keyId" id="ky_${esc(s.id)}">${opt([['', 'None'], ...secs.filter(x => x.type === 'key').map(x => [x.id, x.name])], s.keyId)}</select></label>` : ''}
+      ${s.type === 'chart' || s.type === 'text' ? `<label class="muted" style="display:grid;font-size:13px">Move rows together with<select data-f="link" id="lk_${esc(s.id)}">${opt([['', 'Nothing'], ...secs.filter(x => x.id !== s.id && (x.type === 'chart' || x.type === 'text')).map(x => [x.id, x.name])], s.link)}</select></label>` : ''}
+    </div>
+    <div class="row">${s.crops.map((c, ci) => `<span class="chip">p${c.page}<button data-act="goto" data-ci="${ci}" aria-label="Show crop on page ${c.page}">↗</button><button data-act="rmcrop" data-ci="${ci}" aria-label="Remove this crop">×</button></span>`).join('')}</div>
+    <div class="row">
+      <button class="sm ${s.show ? 'on' : ''}" data-act="show">${s.show ? 'Shown in Knit' : 'Hidden in Knit'}</button>
+      <button class="sm" data-act="up" ${i ? '' : 'disabled'} aria-label="Move up">↑</button>
+      <button class="sm" data-act="down" ${i < secs.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
+      <button class="sm" data-act="del" style="margin-left:auto">Delete</button>
+    </div></div>`).join('');
+}
+$('secList').addEventListener('change', e => {
+  const el = e.target, card = el.closest('.sec'); if (!card || !el.dataset.f) return;
+  const s = P.st.sections.find(x => x.id === card.dataset.sid);
+  s[el.dataset.f] = el.value;
+  if (el.dataset.f === 'type') { s.dir = s.type === 'chart' ? 'up' : 'down'; }
+  if (el.dataset.f === 'keyId' && el.value) { const k = P.st.sections.find(x => x.id === el.value); if (k) k.show = false; }
+  save(); renderSecList(); drawCropBoxes();
+});
+$('secList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const card = b.closest('.sec'); const secs = P.st.sections; const i = secs.findIndex(x => x.id === card.dataset.sid); const s = secs[i];
+  const a = b.dataset.act;
+  if (a === 'show') s.show = !s.show;
+  else if (a === 'up' && i > 0) [secs[i - 1], secs[i]] = [secs[i], secs[i - 1]];
+  else if (a === 'down' && i < secs.length - 1) [secs[i + 1], secs[i]] = [secs[i], secs[i + 1]];
+  else if (a === 'goto') { page = s.crops[+b.dataset.ci].page; selCrop = { sid: s.id, ci: +b.dataset.ci }; drawSetupPage(); return; }
+  else if (a === 'rmcrop') { s.crops.splice(+b.dataset.ci, 1); if (!s.crops.length) secs.splice(i, 1); selCrop = null; }
+  else if (a === 'del') {
+    const ok = await dialog('Delete section?', [{ type: 'msg', text: `“${s.name}” and its row position will be removed. Your PDF and pen markup stay.` }], 'Delete');
+    if (!ok) return;
+    secs.splice(i, 1); secs.forEach(x => { if (x.keyId === s.id) x.keyId = ''; if (x.link === s.id) x.link = ''; }); delete P.st.prog[s.id]; selCrop = null;
+  }
+  save(); renderSecList(); drawCropBoxes();
+});
+
+/* ---------- knit view ---------- */
+const views = new Map(); // sid -> {sec, layout, canvas, ink, band}
+function prog(s) {
+  let p = P.st.prog[s.id];
+  if (!p) p = P.st.prog[s.id] = { row: 0, h: .06, y: s.dir === 'up' ? .94 : 0, on: s.type === 'chart' || s.type === 'text' };
+  if (p.pitch == null) { p.pitch = p.h; p.y0 = p.y; p.r0 = p.row; } // hand-placed: band top was y0 at row r0; rows are `pitch` apart
+  return p;
+}
+const dirOf = s => s.dir === 'up' ? -1 : 1;
+function posFor(s, p, row) { return p.y0 + dirOf(s) * (row - p.r0) * p.pitch; }
+const gridRows = p => p.lines && p.lines.length > 1 ? p.lines.length - 1 : 0;
+// where the band sits for the current row, as fractions of the section height
+function bandRect(s, p) {
+  const n = gridRows(p);
+  if (n) { const r = clamp(p.row || 1, 1, n); const i = s.dir === 'up' ? n - r : r - 1; return { y: p.lines[i], h: p.lines[i + 1] - p.lines[i] }; }
+  return { y: clamp(posFor(s, p, p.row), 0, 1 - p.h), h: p.h };
+}
+function renderCtrs() {
+  $('ctrs').innerHTML = P.st.counters.map(c => `<div class="ctr" data-cid="${esc(c.id)}">
+    <input type="text" id="cn_${esc(c.id)}" value="${esc(c.name)}" aria-label="Counter name">
+    <button class="sm" data-a="-" aria-label="Minus one">−</button><b>${c.v}</b><button class="sm" data-a="+" aria-label="Plus one">+</button>
+    <button class="sm" data-a="x" aria-label="More options for ${esc(c.name)}">⋯</button></div>`).join('') + `<button class="sm" id="addCtr">+ Counter</button>`;
+}
+$('ctrs').addEventListener('click', async e => {
+  if (e.target.id === 'addCtr') { P.st.counters.push({ id: 'c' + uid8(), name: 'Counter', v: 0 }); save(); renderCtrs(); return; }
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const c = P.st.counters.find(x => x.id === b.closest('.ctr').dataset.cid);
+  if (b.dataset.a === '+') c.v++; else if (b.dataset.a === '-') c.v = Math.max(0, c.v - 1);
+  else {
+    const v = await dialog(c.name, [{ id: 'act', label: 'Choose', type: 'select', value: 'reset', options: [['reset', 'Reset to 0'], ['del', 'Delete counter']] }], 'Apply');
+    if (!v) return; if (v.act === 'reset') c.v = 0; else P.st.counters = P.st.counters.filter(x => x !== c);
+  }
+  save(); renderCtrs(); if (mode === 'knit') refreshRows();
+});
+$('ctrs').addEventListener('change', e => { const card = e.target.closest('.ctr'); if (!card) return; const c = P.st.counters.find(x => x.id === card.dataset.cid); c.name = e.target.value; save(); });
+$('notes').addEventListener('input', () => { if (P && P.loaded) { P.st.notes = $('notes').value; save(); } });
+
+function renderKnit() {
+  renderCtrs();
+  const vis = P.st.sections.filter(s => s.show && s.crops.length);
+  const phone = true, narrow = vis.length > 1; // one section at a time on every screen
+  if (!activeTab || !vis.find(s => s.id === activeTab)) activeTab = vis[0] && vis[0].id;
+  $('tabs').hidden = !narrow;
+  $('tabs').innerHTML = narrow ? vis.map(s => `<button class="sm ${s.id === activeTab ? 'on' : ''}" data-sid="${esc(s.id)}">${esc(s.name)}</button>`).join('') : '';
+  const show = narrow ? vis.filter(s => s.id === activeTab) : vis;
+  views.clear();
+  { const cur = show[0]; $('bbar').hidden = !(cur && (cur.type === 'chart' || cur.type === 'text')); }
+  $('cards').innerHTML = show.length ? show.map(s => {
+    const p = prog(s); const hasRows = s.type === 'chart' || s.type === 'text';
+    const key = s.keyId && P.st.sections.find(x => x.id === s.keyId);
+    return `<article class="kc" data-sid="${esc(s.id)}">
+      <div class="kh"><h4>${esc(s.name)}</h4>
+        ${hasRows ? `<div class="rc"><button data-a="prev" aria-label="Back one row">−</button><b>Row ${p.row}</b><button data-a="next" aria-label="Next row">+</button></div>` : ''}
+        <div class="kx">${hasRows ? `<button class="sm" data-a="colors" title="Yarn colors">Yarns</button>` : ''}${hasRows ? `<button class="sm hlsw" data-a="hlc" aria-label="Highlighter colors" title="Highlighter colors" style="background:${esc(hlOf(s).c)}"></button>` : ''}<button class="sm" data-a="zo" aria-label="Zoom out">A−</button><button class="sm" data-a="zi" aria-label="Zoom in">A+</button><button class="sm" data-a="fit" aria-label="Fit to card and center">Fit</button>
+        ${hasRows ? `<button class="sm" data-a="more" aria-label="Row options">⋯</button>` : ''}
+        ${adjustSid === s.id ? `<button class="sm pri" data-a="done">Done</button>` : ''}</div>
+      </div>
+      <div class="kv" data-v="main"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas>${hasRows ? `<div class="shade" data-s="top" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="shade" data-s="bot" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="band" ${p.on ? '' : 'hidden'}><div class="grip" aria-label="Resize highlighter"></div></div>` : ''}</div></div>
+      ${key ? `<div class="keyin"><small>${esc(key.name)}</small><div class="kv" data-v="key" data-kid="${esc(key.id)}" style="max-height:none"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas></div></div></div>` : ''}
+    </article>`;
+  }).join('') : '<div class="empty">No sections are shown. Switch to “Set up sections” and turn one on.</div>';
+  document.querySelectorAll('#cards .kc').forEach(card => {
+    const s = P.st.sections.find(x => x.id === card.dataset.sid);
+    card.querySelectorAll('.kv').forEach(kv => {
+      const sec = kv.dataset.v === 'key' ? P.st.sections.find(x => x.id === kv.dataset.kid) : s;
+      const v = { sec, kv, card, isKey: kv.dataset.v === 'key' };
+      views.set(sec.id + (v.isKey ? ':k' : ''), v);
+      layoutView(v); bindInk(v); if (!v.isKey) { bindBand(v); bindDoubleTap(v); }
+    });
+  });
+  applyTool();
+  refreshRows();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-sid]'); if (b) { activeTab = b.dataset.sid; renderKnit(); } });
+
+async function layoutView(v) {
+  const s = v.sec, kv = v.kv;
+  const cardW = (v.isKey ? kv.parentElement.clientWidth - 20 : kv.clientWidth) || 500;
+  // the section's height-to-width ratio, so Fit can show all of it without scrolling
+  const pw = Math.max(...s.crops.map(c => c.w * P.sizes[c.page].w)), ph = s.crops.reduce((t, c) => t + c.h * P.sizes[c.page].h, 0);
+  let availH = 600;
+  if (!v.isKey) {
+    const top = kv.getBoundingClientRect().top + window.scrollY, bb = $('bbar').hidden ? 0 : ($('bbar').offsetHeight || 96);
+    availH = Math.max(220, window.innerHeight - top - bb - 12); kv.style.maxHeight = availH + 'px';
+  }
+  const baseW = v.isKey ? cardW : Math.min(cardW, availH * pw / ph);
+  const zoom = v.isKey ? Math.min(1, (s.zoom || 1)) : (s.zoom || 1);
+  const D = Math.max(120, baseW * zoom);
+  const maxW = Math.max(...s.crops.map(c => c.w * P.sizes[c.page].w));
+  const k = D / maxW;
+  let y = 0; v.parts = s.crops.map(c => { const sz = P.sizes[c.page]; const part = { c, w: c.w * sz.w * k, h: c.h * sz.h * k, y, k, pw: sz.w }; y += part.h; return part; });
+  v.W = D; v.H = y;
+  const dpr = window.devicePixelRatio || 1;
+  const pg = kv.querySelector('canvas.pg'), ink = kv.querySelector('canvas.ink'), stage = kv.querySelector('.stage');
+  stage.style.width = D + 'px'; stage.style.height = y + 'px';
+  [pg, ink].forEach(cv => { cv.width = Math.round(D * dpr); cv.height = Math.round(y * dpr); cv.style.width = D + 'px'; cv.style.height = y + 'px'; });
+  v.pg = pg; v.ink = ink; v.dpr = dpr;
+  const ctx = pg.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pg.width, pg.height);
+  for (const part of v.parts) {
+    const bmp = await pageBitmap(part.c.page, part.pw * part.k * dpr);
+    if (!pg.isConnected) return;
+    const bw = bmp.width, bh = bmp.height, c = part.c;
+    ctx.drawImage(bmp, c.x * bw, c.y * bh, c.w * bw, c.h * bh, 0, part.y * dpr, part.w * dpr, part.h * dpr);
+  }
+  drawInkView(v);
+  if (v.isKey) return;
+  try { v.raw = ctx.getImageData(0, 0, pg.width, pg.height); } catch (e) { v.raw = null; }
+  const p = prog(s);
+  const changed = p.geo !== geoSig(s), known = p.geo !== undefined;
+  if (s.type === 'chart' || s.type === 'text') {
+    if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 3 || changed))) findRows(v, s.type === 'text' && !(changed && known));
+    else if (changed && !known) { p.geo = geoSig(s); save(); }
+    else if (changed) {
+      p.geo = geoSig(s); save();
+      if (p.how === 'count') toast(`${s.name} changed shape. Check its row count in ⋯.`, 5000);
+      if (p.how === 'hand') toast(`${s.name} changed shape. Use ⋯ › Place the highlighter by hand to line it up again.`, 5000);
+    }
+  }
+  recolor(v);
+  placeBand(v);
+  if (!v.shown) { v.shown = true; centerOnRow(v, 'auto'); }
+}
+
+/* highlighter band */
+let adjustSid = null; // section whose highlighter is being placed by hand
+function placeBand(v) {
+  applyHL(v.kv, hlOf(v.sec));
+  const band = v.kv.querySelector('.band'); if (!band) return;
+  const s = v.sec, p = prog(s), r = bandRect(s, p);
+  p.y = r.y;
+  band.style.top = r.y * v.H + 'px'; band.style.height = Math.max(6, r.h * v.H) + 'px';
+  // shade everything above and below the row, however tall the chart is
+  const t = r.y * v.H, b = t + Math.max(6, r.h * v.H);
+  const st = v.kv.querySelector('.shade[data-s=top]'), sb = v.kv.querySelector('.shade[data-s=bot]');
+  if (st) { st.style.top = '0px'; st.style.height = t + 'px'; }
+  if (sb) { sb.style.top = b + 'px'; sb.style.height = Math.max(0, v.H - b) + 'px'; }
+  band.classList.toggle('adj', adjustSid === s.id);
+}
+// Find the chart's horizontal grid lines: rows of pixels that are darker than the pixels just above and below them.
+function detectGrid(v, ya = 0, yb = v.pg.height) {
+  const cv = v.pg, W = cv.width; ya = Math.max(0, Math.round(ya)); yb = Math.min(cv.height, Math.round(yb));
+  const H = yb - ya; if (W < 60 || H < 60) return null;
+  let px; try { px = cv.getContext('2d').getImageData(0, ya, W, H).data; } catch (e) { return null; }
+  const scale = v.parts[0].k * v.dpr;               // canvas pixels per PDF point
+  const o = Math.max(2, Math.ceil(scale * 1.2));     // look this far above/below a candidate line
+  const lum = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < lum.length; i++, j += 4) lum[i] = (77 * px[j] + 150 * px[j + 1] + 29 * px[j + 2]) >> 8;
+  const x0 = Math.floor(W * .02), x1 = Math.ceil(W * .98), span = x1 - x0;
+  // check at a short and a long reach, so thick lines (e.g. every 10th row) count as well as thin ones
+  const f = new Float32Array(H), reaches = [o, o * 3, o * 6];
+  for (let y = 0; y < H; y++) {
+    const r = y * W; let best = 0;
+    for (const q of reaches) {
+      if (y - q < 0 || y + q >= H) continue;
+      let c = 0; const ra = (y - q) * W, rb = (y + q) * W;
+      for (let x = x0; x < x1; x += 2) { const l = lum[r + x]; if (l < lum[ra + x] - 18 && l < lum[rb + x] - 18) c++; }
+      best = Math.max(best, c / (span / 2));
+    }
+    f[y] = best;
+  }
+  const peaks = [];
+  // a line is a run of high rows; take the middle of each run so thick lines are centred
+  for (let y = 0; y < H; y++) {
+    if (f[y] < .3) continue;
+    let e = y; while (e + 1 < H && f[e + 1] >= .3) e++;
+    peaks.push((y + e) / 2); y = e;
+  }
+  if (peaks.length < 4) return null;
+  const diffs = peaks.slice(1).map((y, i) => y - peaks[i]);
+  let m = 0, bestScore = 0;
+  for (const d of diffs) { const tol = Math.max(2, d * .1); const sc = diffs.filter(x => Math.abs(x - d) <= tol).length; if (sc > bestScore || (sc === bestScore && d > m)) { bestScore = sc; m = d; } }
+  const near = diffs.filter(x => Math.abs(x - m) <= Math.max(2, m * .1)); m = near.reduce((a, b) => a + b, 0) / near.length;
+  const tol = Math.max(2, m * .15);
+  let chain = [];
+  for (let i = 0; i < peaks.length; i++) {
+    const c = [peaks[i]];
+    for (;;) {
+      // next line one row on; if it's missing, bridge up to 3 missing lines and fill them in evenly
+      let got = false;
+      for (let skip = 1; skip <= 4 && !got; skip++) {
+        const last = c[c.length - 1], want = last + m * skip;
+        const nx = peaks.find(y => Math.abs(y - want) <= tol * Math.min(skip, 2));
+        if (nx != null) { for (let k = 1; k < skip; k++) c.push(last + (nx - last) * k / skip); c.push(nx); got = true; }
+      }
+      if (!got) break;
+    }
+    if (c.length > chain.length) chain = c;
+  }
+  if (chain.length < 4) return null;
+  // a border right at the crop's edge has nothing beyond it to compare with, so it isn't seen as a line;
+  // extend the rows out to the edge for as long as the strip still looks like chart (has vertical grid lines)
+  const hasGrid = (a, b) => {
+    a = Math.max(0, Math.round(a)); b = Math.min(H, Math.round(b)); if (b - a < 3) return false;
+    let runs = 0, inRun = false;
+    for (let x = x0; x < x1; x++) {
+      let dark = 0; for (let y = a; y < b; y++) if (lum[y * W + x] < 200) dark++;
+      const line = dark / (b - a) > .8;
+      if (line && !inRun) runs++; inRun = line;
+    }
+    return runs >= 3;
+  };
+  for (let g = 0; g < 200; g++) {
+    const top = chain[0];
+    if (top < m * .6 || !hasGrid(Math.max(0, top - m) + 1, top - 1)) break;
+    chain.unshift(top - m < m * .25 ? 0 : top - m);
+    if (chain[0] === 0) break;
+  }
+  for (let g = 0; g < 200; g++) {
+    const bot = chain[chain.length - 1];
+    if (H - bot < m * .6 || !hasGrid(bot + 1, Math.min(H, bot + m) - 1)) break;
+    chain.push(H - (bot + m) < m * .25 ? H : bot + m);
+    if (chain[chain.length - 1] === H) break;
+  }
+  return { lines: chain.map(y => ya + clamp(y, 0, H)), m };
+}
+function goRow(s, target) {
+  const p = prog(s), n = gridRows(p), from = p.row;
+  const to = n ? clamp(target, 1, n) : Math.max(0, target);
+  if (to === from) return;
+  stepRow(s, to - from); save(); refreshRows(); views.forEach(x => { if (!x.isKey) keepRowInView(x); });
+  toast(`Row ${from} → row ${prog(s).row}`);
+}
+function gotoDialog(s) {
+  const p = prog(s), n = gridRows(p), first = n ? 1 : 0;
+  const box = $('dlgBox');
+  box.innerHTML = `<h3>Go to a row</h3>
+    <p class="muted" style="margin:0">${esc(s.name)} · you're on row ${p.row}${n ? ` of ${n}` : ''}</p>
+    <label>Row number<input type="number" id="gRow" inputmode="numeric" min="${first}" ${n ? `max="${n}"` : ''} value="${p.row}" style="font-size:22px"></label>
+    <div class="row"><button type="button" id="gFirst">Reset to row ${first}</button>${n ? `<button type="button" id="gLast">Last row (${n})</button>` : ''}</div>
+    <div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">Go</button></div>`;
+  const close = () => { $('dlg').hidden = true; box.onsubmit = null; };
+  $('dlNo').onclick = close;
+  $('gFirst').onclick = () => { close(); goRow(s, first); };
+  if (n) $('gLast').onclick = () => { close(); goRow(s, n); };
+  box.onsubmit = e => { e.preventDefault(); const r = parseInt($('gRow').value, 10); close(); if (!isNaN(r)) goRow(s, r); };
+  $('dlg').hidden = false; const i = $('gRow'); i.focus(); i.select();
+}
+// double-tap a row on the chart to jump to it (charts whose rows were found)
+function bindDoubleTap(v) {
+  let last = null;
+  v.kv.addEventListener('pointerup', e => {
+    if (pick && pick.sid === v.sec.id) { e.preventDefault(); pick.cb(sampleAt(v, e.clientX, e.clientY)); return; }
+    if (tool !== 'move' || adjustSid) return;
+    const now = Date.now(), here = { t: now, x: e.clientX, y: e.clientY };
+    if (last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) {
+      last = null;
+      const s = v.sec, p = prog(s), n = gridRows(p); if (!n) { toast('Double-tap works once the chart’s rows are found. Use the row number below instead.'); return; }
+      const f = (e.clientY - v.kv.querySelector('.stage').getBoundingClientRect().top) / v.H;
+      let i = p.lines.findIndex((y, k) => k < n && f >= y && f < p.lines[k + 1]); if (i < 0) return;
+      goRow(s, s.dir === 'up' ? n - i : i + 1);
+    } else last = here;
+  });
+}
+function bindBand(v) {
+  const band = v.kv.querySelector('.band'); if (!band) return;
+  let d = null;
+  band.addEventListener('pointerdown', e => {
+    if (adjustSid !== v.sec.id || tool !== 'move') return; e.preventDefault(); band.setPointerCapture(e.pointerId);
+    const p = prog(v.sec); d = { grip: !!e.target.closest('.grip'), y0: e.clientY, py: p.y, ph: p.h };
+  });
+  band.addEventListener('pointermove', e => {
+    if (!d) return; const p = prog(v.sec); const dy = (e.clientY - d.y0) / v.H;
+    if (d.grip) p.h = clamp(d.ph + dy, .008, .5); else p.y = clamp(d.py + dy, 0, 1 - p.h);
+    const band2 = v.kv.querySelector('.band'); band2.style.top = p.y * v.H + 'px'; band2.style.height = Math.max(6, p.h * v.H) + 'px';
+    const t = p.y * v.H, b = t + Math.max(6, p.h * v.H), st = v.kv.querySelector('.shade[data-s=top]'), sb = v.kv.querySelector('.shade[data-s=bot]');
+    if (st) st.style.height = t + 'px'; if (sb) { sb.style.top = b + 'px'; sb.style.height = Math.max(0, v.H - b) + 'px'; }
+  });
+  const up = () => { if (!d) return; d = null; const p = prog(v.sec); p.pitch = p.h; p.y0 = p.y; p.r0 = p.row; save(); };
+  band.addEventListener('pointerup', up); band.addEventListener('pointercancel', up);
+}
+// which counter counts this chart's repeats: the one chosen in ⋯, else one called "Repeat…", else the first
+function repCounter(s) {
+  if (s.repId === '') return null;
+  return P.st.counters.find(c => c.id === s.repId) || P.st.counters.find(c => /repeat/i.test(c.name)) || P.st.counters[0] || null;
+}
+let lastLoop = null;
+function stepRow(s, delta, seen = new Set()) {
+  if (seen.has(s.id)) return; const first = !seen.size; seen.add(s.id);
+  const p = prog(s), n = gridRows(p), loops = n && s.loop !== false && first && Math.abs(delta) === 1;
+  if (loops && delta === 1 && p.row >= n) {
+    p.row = 1; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
+  } else if (loops && delta === -1 && p.row <= 1 && repCounter(s) && repCounter(s).v > 0) {
+    p.row = n; const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
+  } else p.row = n ? clamp(p.row + delta, 1, n) : Math.max(0, p.row + delta);
+  P.st.sections.forEach(x => { if (x.link === s.id || s.link === x.id) stepRow(x, delta, seen); });
+}
+const geoSig = s => s.crops.map(c => [c.page, c.x, c.y, c.w, c.h].join(',')).join('|');
+function gridFor(v) {
+  // each crop is its own strip of the canvas; find rows in each, then join them, dropping a doubled border where two crops meet
+  const out = []; let m = 0;
+  for (const part of v.parts) {
+    const r = detectGrid(v, part.y * v.dpr, (part.y + part.h) * v.dpr); if (!r) continue;
+    m = m || r.m;
+    for (const y of r.lines) if (!out.length || y - out[out.length - 1] > r.m * .4) out.push(y);
+  }
+  if (out.length < 2) return null;
+  const H = v.pg.height; return out.map(y => +(y / H).toFixed(5));
+}
+function findRows(v, quiet) {
+  const s = v.sec, p = prog(s);
+  const L = gridFor(v); p.gv = 3; p.geo = geoSig(s);
+  if (L) { p.lines = L; p.how = 'auto'; p.row = clamp(p.row || 1, 1, L.length - 1); if (!quiet) toast(`Found ${L.length - 1} rows in ${s.name}`); }
+  else { p.how = 'none'; if (!quiet) toast(`Couldn’t find grid lines in ${s.name}. Use ⋯ to enter the row count or place it by hand.`, 5000); }
+  save(); placeBand(v); refreshRows();
+}
+$('cards').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const card = b.closest('.kc'); const s = P.st.sections.find(x => x.id === card.dataset.sid); const p = prog(s);
+  const a = b.dataset.a;
+  if (a === 'next' || a === 'prev') { stepRow(s, a === 'next' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); }); return; }
+  if (a === 'hlc') { hlDialog(s); return; }
+  if (a === 'colors') { colorsDialog(s); return; }
+  if (a === 'done') { adjustSid = null; renderKnit(); toast(`Highlighter set for row ${p.row}`); return; }
+  if (a === 'hl') { p.on = !p.on; save(); renderKnit(); return; }
+  if (a === 'zi' || a === 'zo' || a === 'fit') {
+    const v = views.get(s.id); if (!v) return; const kv = v.kv;
+    // remember which point of the chart is in the middle of the view, then put it back after resizing
+    const cx = (kv.scrollLeft + kv.clientWidth / 2) / (v.W || 1), cy = (kv.scrollTop + kv.clientHeight / 2) / (v.H || 1);
+    s.zoom = a === 'fit' ? 1 : clamp(+((s.zoom || 1) * (a === 'zi' ? 1.25 : .8)).toFixed(3), .4, 4); save();
+    await layoutView(v);
+    if (a === 'fit') centerOnRow(v, 'auto');
+    else { kv.scrollLeft = cx * v.W - kv.clientWidth / 2; kv.scrollTop = cy * v.H - kv.clientHeight / 2; }
+    return;
+  }
+  if (a === 'more') {
+    const n = gridRows(p);
+    const v = await dialog(s.name, [
+      { id: 'row', label: 'Set row number', value: String(p.row) },
+      { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'count' ? 'count' : p.how === 'hand' ? 'hand' : 'auto', options: [['auto', 'Find the chart’s grid lines'], ['count', 'Split the crop into equal rows'], ['hand', 'Place the highlighter by hand']] },
+      { id: 'rows', label: 'Number of rows (for equal rows; crop tight to the grid)', value: n ? String(n) : '' },
+      { id: 'loop', label: 'After the last row', type: 'select', value: s.loop === false ? 'n' : 'y', options: [['y', 'Go back to row 1 and count a repeat'], ['n', 'Stop at the last row']] },
+      { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] },
+      { id: 'on', label: 'Row highlighter', type: 'select', value: p.on ? 'y' : 'n', options: [['y', 'Show'], ['n', 'Hide']] },
+      { id: 'dim', label: 'Shade the rest of the section', type: 'select', value: s.dim !== false ? 'y' : 'n', options: [['y', 'Yes'], ['n', 'No']] },
+      { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] }
+    ]);
+    if (!v) return;
+    s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; s.loop = v.loop === 'y'; s.repId = v.rep;
+    const r = parseInt(v.row, 10); if (!isNaN(r) && r >= 0) p.row = r;
+    if (v.how === 'auto') { delete p.lines; p.how = ''; adjustSid = null; }
+    else if (v.how === 'count') {
+      const k = parseInt(v.rows, 10);
+      if (!(k > 0)) { toast('Enter how many rows the chart has.'); return; }
+      p.lines = Array.from({ length: k + 1 }, (_, i) => +(i / k).toFixed(5)); p.how = 'count'; p.geo = geoSig(s); adjustSid = null;
+    } else {
+      delete p.lines; p.how = 'hand'; p.geo = geoSig(s); adjustSid = s.id;
+      toast(`Drag the highlighter onto row ${p.row} and the yellow grip to fit one row, then tap Done.`, 6000);
+    }
+    const nn = gridRows(p); if (nn) p.row = clamp(p.row || 1, 1, nn);
+    save(); renderKnit();
+  }
+});
+// centre the chart sideways and put the highlighted row in the middle of the view
+function centerOnRow(v, behavior = 'smooth') {
+  const kv = v.kv, r = bandRect(v.sec, prog(v.sec));
+  kv.scrollTo({ left: (kv.scrollWidth - kv.clientWidth) / 2, top: (r.y + r.h / 2) * v.H - kv.clientHeight / 2, behavior });
+}
+// scroll only when the highlighted row is close to the edge of the view
+function keepRowInView(v) {
+  const kv = v.kv, r = bandRect(v.sec, prog(v.sec)); const top = r.y * v.H, bot = top + r.h * v.H, pad = Math.min(80, kv.clientHeight * .2);
+  if (top < kv.scrollTop + pad || bot > kv.scrollTop + kv.clientHeight - pad) kv.scrollTo({ top: (top + bot) / 2 - kv.clientHeight / 2, behavior: 'smooth' });
+}
+function refreshRows() {
+  views.forEach(v => {
+    if (v.isKey) return; placeBand(v);
+    const b = v.card.querySelector('.rc b'); if (b) b.textContent = 'Row ' + prog(v.sec).row;
+  });
+  const s = !$('bbar').hidden && P.st.sections.find(x => x.id === activeTab);
+  if (s) {
+    const p = prog(s), n = gridRows(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = n && s.loop !== false && repCounter(s); $('bName').textContent = s.name + (rc ? ` · ${rc.name} ${rc.v}` : '');
+    const now = yarnsAt(s, p.row), nxt = n && p.row < n ? changeAt(s, p.row + 1) : null;
+    $('bYarn').innerHTML = now.map(y => `<i style="background:${esc(y.c)}"></i>${esc(y.name)}`).join('');
+    $('bWarn').hidden = !nxt; if (nxt) $('bWarn').textContent = 'Next row: ' + nxt;
+  }
+}
+
+$('pickNo').onclick = () => { if (pick) pick.cb(null); };
+$('bMid').onclick = () => { const s = P && P.st.sections.find(x => x.id === activeTab); if (s) gotoDialog(s); };
+['bPrev', 'bNext'].forEach(id => $(id).onclick = () => {
+  const s = P && P.st.sections.find(x => x.id === activeTab); if (!s) return;
+  stepRow(s, id === 'bNext' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); });
+  if (lastLoop) {
+    const L = lastLoop; lastLoop = null;
+    toast(L.done ? `Repeat done${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''} · back to row 1` : `Back to the last row${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''}`, 5000);
+  } else if (id === 'bNext') { const msg = changeAt(s, prog(s).row); if (msg) toast(`Row ${prog(s).row}: ${msg}`, 6000); }
+  if (id === 'bNext' && prog(s).row === 1) { const msg = changeAt(s, 1); if (msg) toast(msg, 6000); }
+});
+
+document.addEventListener('keydown', e => {
+  if (!P || mode !== 'knit' || $('bbar').hidden || !$('dlg').hidden) return;
+  if (e.target.closest && e.target.closest('input,textarea,select')) return;
+  const next = ['PageDown', 'ArrowRight', '+', '='].includes(e.key), prev = ['PageUp', 'ArrowLeft', '-'].includes(e.key);
+  if (!next && !prev) return;
+  e.preventDefault(); $(next ? 'bNext' : 'bPrev').click();
+});
+
+function hlDialog(s) {
+  const v = views.get(s.id), start = { ...hlOf(s) }, cur = { ...start };
+  const box = $('dlgBox');
+  box.innerHTML = `<h3>Highlighter colors</h3>
+    <div id="hlPrev"><i></i></div>
+    <div class="pres" role="group" aria-label="Color">${HL_PRESETS.map(([c, n]) => `<button type="button" data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('')}</div>
+    <label>Custom color<input type="color" id="hlC" style="width:100%;height:44px;padding:2px;border-radius:10px;border:1px solid var(--line)"></label>
+    <label>Highlight strength <output id="hlAo"></output><input type="range" id="hlA" min="10" max="80" step="2"></label>
+    <label>Shading on the rest of the chart <output id="hlSo"></output><input type="range" id="hlS" min="0" max="70" step="2"></label>
+    <label>Use these colors for<select id="hlScope"><option value="all">All sections and patterns</option><option value="this">Only “${esc(s.name)}”</option></select></label>
+    <div class="row" style="justify-content:space-between"><button type="button" id="hlReset" class="sm">Reset to yellow</button><span class="row"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">Save</button></span></div>`;
+  $('hlScope').value = s.hl ? 'this' : 'all';
+  const show = () => {
+    $('hlC').value = cur.c; $('hlA').value = Math.round(cur.a * 100); $('hlS').value = Math.round(cur.sh * 100);
+    $('hlAo').textContent = Math.round(cur.a * 100) + '%'; $('hlSo').textContent = cur.sh ? Math.round(cur.sh * 100) + '%' : 'off';
+    box.querySelectorAll('.pres button').forEach(b => b.classList.toggle('on', b.dataset.c === cur.c));
+    const i = $('hlPrev').firstElementChild; i.style.background = rgba(cur.c, cur.a); i.style.borderColor = cur.c === '#ffffff' ? '#7a8582' : darker(cur.c);
+    $('hlPrev').style.boxShadow = `inset 0 0 0 100px rgba(20,28,26,${cur.sh})`;
+    if (v) { applyHL(v.kv, cur); v.kv.querySelectorAll('.shade').forEach(e => e.hidden = !(prog(s).on && s.dim !== false && cur.sh > 0)); }
+  };
+  box.querySelector('.pres').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) { cur.c = b.dataset.c; show(); } };
+  $('hlC').oninput = e => { cur.c = e.target.value; show(); };
+  $('hlA').oninput = e => { cur.a = +e.target.value / 100; show(); };
+  $('hlS').oninput = e => { cur.sh = +e.target.value / 100; show(); };
+  $('hlReset').onclick = () => { Object.assign(cur, { c: '#ffd400', a: .32, sh: .28 }); show(); };
+  const close = () => { $('dlg').hidden = true; box.onsubmit = null; renderKnit(); };
+  $('dlNo').onclick = () => { if (v) applyHL(v.kv, start); close(); };
+  box.onsubmit = e => {
+    e.preventDefault();
+    if ($('hlScope').value === 'this') { s.hl = { ...cur }; save(); }
+    else { delete s.hl; prefs.hl = { ...cur }; savePrefs(); save(); }
+    close();
+  };
+  $('dlg').hidden = false; show();
+}
+
+/* ---------- yarn colors ---------- */
+// s.colors = { chart: [{c, share}], plan: [{from, map: {chartIndex: yarnId}}], recolor }
+// P.st.yarns = [{id, name, c}]
+const toHex = a => '#' + a.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+const yarnById = id => (P.st.yarns || []).find(y => y.id === id);
+function planFor(C, row) { let e = null; for (const x of [...C.plan].sort((a, b) => a.from - b.from)) if (x.from <= row || !e) e = x; return e; }
+function yarnsAt(s, row) {
+  const C = s.colors; if (!C || !C.plan || !C.plan.length) return [];
+  const e = planFor(C, row), seen = new Set(), out = [];
+  C.chart.forEach((_, k) => { const y = yarnById(e.map[k]); if (y && !seen.has(y.id)) { seen.add(y.id); out.push(y); } });
+  return out;
+}
+// what changes when `row` starts (null if nothing does)
+function changeAt(s, row) {
+  const C = s.colors; if (!C || !C.plan || row <= 1) return null;
+  const a = planFor(C, row - 1), b = planFor(C, row); if (a === b) return null;
+  const parts = [];
+  C.chart.forEach((_, k) => { const from = yarnById(a.map[k]), to = yarnById(b.map[k]); if (to && (!from || from.id !== to.id)) parts.push(from ? `${from.name} → ${to.name}` : `use ${to.name}`); });
+  return parts.length ? 'switch ' + parts.join(', ') : null;
+}
+function lumOf(px, n) { const l = new Uint8Array(n); for (let i = 0, j = 0; i < n; i++, j += 4) l[i] = (77 * px[j] + 150 * px[j + 1] + 29 * px[j + 2]) >> 8; return l; }
+// grid-line pixels are darker than the pixels a little to each side (or above and below)
+function lineTest(lum, W, H, o) { return (x, y) => { const i = y * W + x, l = lum[i]; return (x >= o && x < W - o && l < lum[i - o] - 18 && l < lum[i + o] - 18) || (y >= o && y < H - o && l < lum[i - o * W] - 18 && l < lum[i + o * W] - 18); }; }
+function rowAtFrac(s, p, f) {
+  const n = gridRows(p); if (!n) return 1;
+  let i = p.lines.findIndex((y, k) => k < n && f < p.lines[k + 1]); if (i < 0) i = n - 1;
+  return s.dir === 'up' ? n - i : i + 1;
+}
+function chartColors(v) {
+  if (!v.raw) return [];
+  const { data: px, width: W, height: H } = v.raw, lum = lumOf(px, W * H), o = Math.max(2, Math.ceil(v.parts[0].k * v.dpr * 1.2)), isLine = lineTest(lum, W, H, o);
+  const p = prog(v.sec), n = gridRows(p);
+  const ys = n ? p.lines.slice(0, n).map((y, i) => Math.round((y + p.lines[i + 1]) / 2 * H)) : Array.from({ length: Math.floor(H / 3) }, (_, i) => i * 3);
+  const same = (j, k) => Math.abs(px[j] - px[k]) + Math.abs(px[j + 1] - px[k + 1]) + Math.abs(px[j + 2] - px[k + 2]) < 24;
+  const bins = new Map(); let total = 0;
+  for (const y of ys) for (let x = o; x < W - o; x++) {
+    if (isLine(x, y)) continue;
+    const j = (y * W + x) * 4;
+    if (!same(j, j - o * 4) || !same(j, j + o * 4)) continue; // skip the blurry edge between two colours
+    const key = (px[j] >> 3) << 10 | (px[j + 1] >> 3) << 5 | px[j + 2] >> 3;
+    const b = bins.get(key) || [0, 0, 0, 0]; b[0]++; b[1] += px[j]; b[2] += px[j + 1]; b[3] += px[j + 2]; bins.set(key, b); total++;
+  }
+  const dist = (a, b) => Math.hypot((a[0] - b[0]) * .9, (a[1] - b[1]) * 1.2, (a[2] - b[2]) * .7);
+  const cl = [];
+  [...bins.values()].sort((a, b) => b[0] - a[0]).forEach(b => {
+    const c = [b[1] / b[0], b[2] / b[0], b[3] / b[0]];
+    const m = cl.find(q => dist(q.c, c) < 26);
+    if (m) { const t = m.n + b[0]; m.c = m.c.map((v2, i) => (v2 * m.n + c[i] * b[0]) / t); m.n = t; } else cl.push({ c, n: b[0] });
+  });
+  cl.sort((a, b) => b.n - a.n);
+  const minN = Math.max(4, total * .0008); // a handful of squares is enough (a nose, an eye)
+  const keep = [];
+  for (const q of cl) {
+    if (q.n < minN) continue;
+    // drop a colour that is just a mix of two bigger ones (anti-aliasing)
+    const blend = keep.some((a, i) => keep.slice(i + 1).some(b => { const ab = a.c.map((x, k) => b.c[k] - x), aq = q.c.map((x, k) => x - a.c[k]); const L = ab.reduce((t, x) => t + x * x, 0) || 1; const tt = clamp(aq.reduce((t, x, k) => t + x * ab[k], 0) / L, 0, 1); return tt > .15 && tt < .85 && dist(q.c, a.c.map((x, k) => x + ab[k] * tt)) < 14 && q.n < Math.min(a.n, b.n) * .25; }));
+    if (!blend) keep.push(q);
+    if (keep.length >= 12) break;
+  }
+  return keep.map(q => ({ c: toHex(q.c), share: +(q.n / total).toFixed(4) }));
+}
+// average colour of the chart square under a tap
+function sampleAt(v, clientX, clientY) {
+  if (!v.raw) return null;
+  const r = v.kv.querySelector('.stage').getBoundingClientRect(), { data: px, width: W, height: H } = v.raw;
+  const x = Math.round((clientX - r.left) / r.width * W), y = Math.round((clientY - r.top) / r.height * H);
+  const lum = null, acc = [0, 0, 0]; let n = 0; const R = Math.max(2, Math.round(v.parts[0].k * v.dpr * 1.5));
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+    const j = (yy * W + xx) * 4; acc[0] += px[j]; acc[1] += px[j + 1]; acc[2] += px[j + 2]; n++;
+  }
+  if (!n) return null;
+  // use the centre pixel if the neighbourhood straddles a line
+  const j = (y * W + x) * 4, avg = acc.map(t => t / n);
+  return toHex(Math.hypot(avg[0] - px[j], avg[1] - px[j + 1], avg[2] - px[j + 2]) > 30 ? [px[j], px[j + 1], px[j + 2]] : avg);
+}
+let pick = null; // { sid, cb } while waiting for a tap on the chart
+function recolor(v) {
+  const s = v.sec, C = s.colors; if (!C || !C.recolor || !C.chart.length || !v.raw) return;
+  const { width: W, height: H } = v.raw, d = new Uint8ClampedArray(v.raw.data), lum = lumOf(d, W * H);
+  const o = Math.max(2, Math.ceil(v.parts[0].k * v.dpr * 1.2)), isLine = lineTest(lum, W, H, o), p = prog(s);
+  const src = C.chart.map(x => hex2rgb(x.c));
+  const cache = new Map();
+  const targetsFor = e => { if (!cache.has(e)) cache.set(e, src.map((_, k) => { const y = yarnById(e.map[k]); return y ? hex2rgb(y.c) : null; })); return cache.get(e); };
+  for (let y = 0; y < H; y++) {
+    const tg = targetsFor(planFor(C, rowAtFrac(s, p, y / H)));
+    for (let x = 0; x < W; x++) {
+      if (isLine(x, y)) continue;
+      const j = (y * W + x) * 4; let best = -1, bd = 4900;
+      for (let k = 0; k < src.length; k++) { const c = src[k], dd = (d[j] - c[0]) ** 2 + (d[j + 1] - c[1]) ** 2 + (d[j + 2] - c[2]) ** 2; if (dd < bd) { bd = dd; best = k; } }
+      const t = best >= 0 && tg[best]; if (t) { d[j] = t[0]; d[j + 1] = t[1]; d[j + 2] = t[2]; }
+    }
+  }
+  v.pg.getContext('2d').putImageData(new ImageData(d, W, H), 0, 0);
+}
+function colorsDialog(s, draft) {
+  const v = views.get(s.id); if (!v || !v.raw) { toast('Wait for the chart to finish loading.'); return; }
+  const yarns = draft ? draft.yarns : JSON.parse(JSON.stringify(P.st.yarns || []));
+  let C = draft ? draft.C : (s.colors ? JSON.parse(JSON.stringify(s.colors)) : null);
+  const newYarnFor = (hex, k) => {
+    let y = yarns.find(q => q.c.toLowerCase() === hex.toLowerCase());
+    if (!y) { const l = hex2rgb(hex).reduce((a, b) => a + b) / 3; y = { id: 'y' + uid8(), name: l > 200 ? 'Light' : l < 70 ? 'Dark' : 'Color ' + (k + 1), c: hex }; yarns.push(y); }
+    return y.id;
+  };
+  const fresh = () => {
+    const chart = chartColors(v);
+    if (!chart.length) { toast('Couldn’t find distinct colors. Tap “Add a color from the chart” to pick them yourself.', 6000); return { chart: [], plan: [{ from: 1, map: {} }], recolor: true }; }
+    const map = {}; chart.forEach((x, k) => map[k] = newYarnFor(x.c, k));
+    return { chart, plan: [{ from: 1, map }], recolor: true };
+  };
+  if (!C || !C.chart) C = fresh();
+  const addChartColor = hex => { const k = C.chart.length; C.chart.push({ c: hex, share: 0, hand: true }); C.plan.forEach((e, i) => { if (i === 0) e.map[k] = newYarnFor(hex, k); }); };
+  const removeChartColor = k => { C.chart.splice(k, 1); C.plan.forEach(e => { const m = {}; Object.keys(e.map).forEach(i => { i = +i; if (i < k) m[i] = e.map[i]; else if (i > k) m[i - 1] = e.map[i]; }); e.map = m; }); };
+  const box = $('dlgBox'); box.classList.add('wide');
+  const p = prog(s);
+  const yOpts = sel => `<option value="">As printed</option>` + yarns.map(y => `<option value="${esc(y.id)}"${y.id === sel ? ' selected' : ''}>${esc(y.name)}</option>`).join('');
+  const draw = () => {
+    C.plan.sort((a, b) => a.from - b.from);
+    box.innerHTML = `<h3>Yarn colors · ${esc(s.name)}</h3>
+      <h4>Colors printed on the chart</h4>
+      <p class="muted" style="margin:0;font-size:14px">Missing one? Add it by tapping a square on the chart. Fix a wrong one with its swatch, or remove extras.</p>
+      <div class="row" id="cList">${C.chart.map((c, k) => `<span class="chip" data-k="${k}" style="padding:4px 4px 4px 6px"><input type="color" data-f="chart" value="${esc(c.c)}" aria-label="Printed color ${k + 1}" style="width:36px;height:32px;padding:0;border:0;background:none">${k + 1}${c.hand ? '' : ` <small class="muted">${c.share >= .01 ? Math.round(c.share * 100) + '%' : '<1%'}</small>`}<button type="button" data-x="cdel" aria-label="Remove printed color ${k + 1}">×</button></span>`).join('') || '<span class="muted">None yet</span>'}</div>
+      <div class="row"><button type="button" class="sm" data-x="cpick">+ Add a color from the chart</button><button type="button" class="sm" data-x="redo">Find chart colors again</button></div>
+      <h4>Your yarns</h4>
+      <div class="list" id="yList">${yarns.map(y => `<div class="yrow" data-y="${esc(y.id)}"><input type="color" data-f="c" value="${esc(y.c)}" aria-label="Yarn color"><input type="text" data-f="name" id="yn_${esc(y.id)}" value="${esc(y.name)}" aria-label="Yarn name"><button type="button" class="sm" data-x="ydel" aria-label="Remove ${esc(y.name)}">×</button></div>`).join('')}</div>
+      <div class="row"><button type="button" class="sm" data-x="yadd">+ Add yarn</button></div>
+      <h4>Which yarn knits each chart color</h4>
+      <p class="muted" style="margin:0;font-size:14px">Add a change at the row where you switch yarns. Each change lasts until the next one.</p>
+      <div class="plan">${C.plan.map((e, ei) => `<div class="prow" data-e="${ei}">
+        <label class="muted" style="font-size:14px">From row <input type="number" inputmode="numeric" min="1" data-f="from" value="${e.from}" ${ei === 0 ? 'disabled' : ''}></label>
+        ${C.chart.map((c, k) => `<span class="cmap"><span class="cs" style="background:${esc(c.c)}" title="Printed color ${k + 1}"></span>${k + 1} →<select data-k="${k}" aria-label="Yarn for printed color ${k + 1}">${yOpts(e.map[k])}</select></span>`).join('')}
+        ${ei ? `<button type="button" class="sm" data-x="edel" aria-label="Remove this change">×</button>` : ''}</div>`).join('')}</div>
+      <div class="row"><button type="button" class="sm" data-x="eadd">+ Change yarns at row ${Math.max(2, p.row)}</button></div>
+      <label>On the chart<select id="cRe"><option value="y"${C.recolor ? ' selected' : ''}>Show my yarn colors</option><option value="n"${C.recolor ? '' : ' selected'}>Show the printed colors</option></select></label>
+      <div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">Save</button></div>`;
+  };
+  draw();
+  box.oninput = e => {
+    const t = e.target, yr = t.closest('.yrow'), pr = t.closest('.prow'), ch = t.closest('#cList .chip');
+    if (yr) {
+      const y = yarns.find(q => q.id === yr.dataset.y); y[t.dataset.f] = t.value;
+      if (t.dataset.f === 'name') box.querySelectorAll(`option[value="${CSS.escape(y.id)}"]`).forEach(o => o.textContent = t.value);
+    }
+    if (ch) { const k = +ch.dataset.k; C.chart[k].c = t.value; box.querySelectorAll(`.cmap .cs[title="Printed color ${k + 1}"]`).forEach(x => x.style.background = t.value); }
+    if (pr && t.dataset.f === 'from') { const n = parseInt(t.value, 10); if (n > 1) C.plan[+pr.dataset.e].from = n; }
+    if (pr && t.dataset.k != null) { const m = C.plan[+pr.dataset.e].map; if (t.value) m[t.dataset.k] = t.value; else delete m[t.dataset.k]; }
+    if (t.id === 'cRe') C.recolor = t.value === 'y';
+  };
+  const close = () => { $('dlg').hidden = true; box.onsubmit = box.oninput = box.onclick = null; box.classList.remove('wide'); };
+  box.onclick = e => {
+    if (e.target.id === 'dlNo') { close(); return; }
+    const b = e.target.closest('button[data-x]'); if (!b) return; const x = b.dataset.x;
+    if (x === 'cpick') {
+      close(); tool = 'move'; applyTool();
+      $('pickBar').hidden = false;
+      pick = { sid: s.id, cb: hex => { pick = null; $('pickBar').hidden = true; if (hex) addChartColor(hex); colorsDialog(s, { yarns, C }); } };
+      return;
+    }
+    if (x === 'cdel') removeChartColor(+b.closest('.chip').dataset.k);
+    if (x === 'yadd') yarns.push({ id: 'y' + uid8(), name: 'Yarn ' + (yarns.length + 1), c: '#888888' });
+    if (x === 'ydel') { const id = b.closest('.yrow').dataset.y; yarns.splice(yarns.findIndex(q => q.id === id), 1); C.plan.forEach(e2 => Object.keys(e2.map).forEach(k => { if (e2.map[k] === id) delete e2.map[k]; })); }
+    if (x === 'eadd') { const r = Math.max(2, p.row); if (!C.plan.some(e2 => e2.from === r)) C.plan.push({ from: r, map: { ...planFor(C, r).map } }); }
+    if (x === 'edel') C.plan.splice(+b.closest('.prow').dataset.e, 1);
+    if (x === 'redo') { const f = fresh(); C = { ...f, recolor: C.recolor }; }
+    draw();
+  };
+  box.onsubmit = e => {
+    e.preventDefault();
+    const byRow = new Map(); C.plan.forEach(e2 => byRow.set(e2.from, e2)); C.plan = [...byRow.values()].sort((a, b) => a.from - b.from); C.plan[0].from = 1;
+    P.st.yarns = yarns; s.colors = C; save(); close(); renderKnit();
+  };
+  $('dlg').hidden = false;
+}
+
+/* ---------- ink ---------- */
+function toLocal(v, part, px, py) { const c = part.c; return [(px - c.x) / c.w * part.w, part.y + (py - c.y) / c.h * part.h]; }
+function drawInkView(v) {
+  const ctx = v.ink.getContext('2d'); ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); ctx.clearRect(0, 0, v.W, v.H);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const part of v.parts) {
+    const strokes = P.ink[part.c.page]; if (!strokes || !strokes.length) continue;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, part.y, part.w, part.h); ctx.clip();
+    for (const s of strokes) {
+      if (!s.p || !s.p.length) continue;
+      ctx.globalAlpha = s.t === 'mark' ? .35 : 1; ctx.strokeStyle = s.c; ctx.lineWidth = s.w * part.pw * part.k;
+      ctx.beginPath();
+      s.p.forEach(([x, y], i) => { const [lx, ly] = toLocal(v, part, x, y); i ? ctx.lineTo(lx, ly) : ctx.moveTo(lx, ly); });
+      if (s.p.length === 1) { const [lx, ly] = toLocal(v, part, s.p[0][0], s.p[0][1]); ctx.lineTo(lx + .01, ly); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+function redrawInk() { views.forEach(v => v.parts && drawInkView(v)); }
+function bindInk(v) {
+  const cv = v.kv.querySelector('canvas.ink'); let cur = null;
+  const hit = e => {
+    const r = cv.getBoundingClientRect(); const lx = e.clientX - r.left, ly = e.clientY - r.top;
+    const part = v.parts && v.parts.find(p => ly >= p.y && ly <= p.y + p.h); if (!part) return null;
+    const c = part.c; return { part, x: +(c.x + clamp(lx / part.w, 0, 1) * c.w).toFixed(4), y: +(c.y + clamp((ly - part.y) / part.h, 0, 1) * c.h).toFixed(4) };
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (tool === 'move') return; const h = hit(e); if (!h) return; e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    const pg = h.part.c.page;
+    if (tool === 'erase') { cur = { erase: true, pg, removed: [] }; eraseAt(h, cur); return; }
+    const s = { t: tool === 'mark' ? 'mark' : 'pen', c: tool === 'mark' ? (color === '#111111' ? '#ffd400' : color) : color, w: tool === 'mark' ? .014 : .0028, p: [[h.x, h.y]] };
+    (P.ink[pg] = P.ink[pg] || []).push(s); cur = { s, pg, part: h.part }; redrawInk();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!cur) return; const h = hit(e); if (!h || h.part.c.page !== cur.pg) return;
+    if (cur.erase) { eraseAt(h, cur); return; }
+    const last = cur.s.p[cur.s.p.length - 1];
+    if (Math.hypot(h.x - last[0], h.y - last[1]) > .0015) { cur.s.p.push([h.x, h.y]); redrawInk(); }
+  });
+  const up = () => {
+    if (!cur) return; const c = cur; cur = null;
+    if (c.erase) { if (c.removed.length) { undoStack.push({ pg: c.pg, add: c.removed }); saveInk(c.pg); } }
+    else { undoStack.push({ pg: c.pg, remove: c.s }); saveInk(c.pg); }
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+}
+function eraseAt(h, cur) {
+  const list = P.ink[cur.pg] || []; const r = .012;
+  const keep = list.filter(s => !s.p.some(([x, y]) => Math.hypot(x - h.x, y - h.y) < r + s.w / 2) || (cur.removed.push(s), false));
+  if (keep.length !== list.length) { P.ink[cur.pg] = keep; redrawInk(); }
+}
+$('undo').onclick = () => {
+  const u = undoStack.pop(); if (!u) { toast('Nothing to undo'); return; }
+  const list = P.ink[u.pg] = P.ink[u.pg] || [];
+  if (u.remove) { const i = list.indexOf(u.remove); if (i >= 0) list.splice(i, 1); }
+  if (u.add) list.push(...u.add);
+  redrawInk(); saveInk(u.pg);
+};
+function applyTool() {
+  ['Move', 'Pen', 'Mark', 'Erase'].forEach(n => $('t' + n).classList.toggle('on', tool === n.toLowerCase()));
+  document.querySelectorAll('#cards .kv').forEach(kv => kv.classList.toggle('draw', tool !== 'move'));
+  document.querySelectorAll('#cards canvas.ink').forEach(cv => cv.style.pointerEvents = tool === 'move' ? 'none' : 'auto');
+}
+$('mkBtn').onclick = () => { const o = $('tools').classList.toggle('open'); $('mkBtn').classList.toggle('on', o); $('mkBtn').setAttribute('aria-expanded', o); if (!o) { tool = 'move'; applyTool(); } };
+['Move', 'Pen', 'Mark', 'Erase'].forEach(n => $('t' + n).onclick = () => { tool = n.toLowerCase(); applyTool(); });
+$('sws').innerHTML = COLORS.map(c => `<button class="sw${c === color ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="Ink colour ${c}"></button>`).join(' ');
+$('sws').addEventListener('click', e => { const b = e.target.closest('.sw'); if (!b) return; color = b.dataset.c; document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === b)); if (tool === 'move' || tool === 'erase') { tool = 'pen'; applyTool(); } });
+
+/* ---------- resize + reload safety ---------- */
+let rzT, lastW = window.innerWidth;
+const ro = new ResizeObserver(() => { clearTimeout(rzT); rzT = setTimeout(() => { if (Math.abs(window.innerWidth - lastW) < 2) return; lastW = window.innerWidth; rerender(); }, 200); });
+ro.observe(document.body);
+function hotSave() { lsSet('pt-last', P ? { open: { id: P.file.id, title: P.file.title, modifiedTime: P.file.modifiedTime }, mode } : {}); }
+function renderAuth() {
+  const a = $('auth');
+  $('reconn').hidden = signedIn() || !CLIENT_ID || !lsGet('pt-was-in', false) && !dirty.size;
+  if (!CLIENT_ID) {
+    a.innerHTML = `<div class="box"><h3>One-time setup</h3><p style="margin:0">Paste the OAuth client ID from your Google Cloud project. The setup guide (README) explains where to find it.</p>
+      <input type="text" id="cid" placeholder="1234567890-abc123.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+      <div class="row"><button class="pri" id="cidGo">Save</button></div></div>`;
+    $('cidGo').onclick = () => { const v = $('cid').value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) { toast('That doesn’t look like a client ID. It ends in .apps.googleusercontent.com'); return; } CLIENT_ID = v; lsSet('pt-client-id', v); tokenClient = null; initAuth(); renderAuth(); };
+    $('acct').textContent = ''; return;
+  }
+  if (!signedIn()) {
+    a.innerHTML = `<div class="box"><h3>Sign in with Google</h3><p style="margin:0">The app reads your pattern PDFs and saves your progress in a private app folder in your Google Drive.</p><div class="row"><button class="pri" id="gIn">Sign in with Google</button></div></div>`;
+    $('gIn').onclick = () => signIn().catch(e => toast(errText(e), 5000));
+    $('acct').innerHTML = '';
+    return;
+  }
+  a.innerHTML = '';
+  $('acct').innerHTML = `Signed in with Google · <a href="#" id="gOut">Sign out</a> · <a href="#" id="cidReset">Change client ID</a>`;
+  $('gOut').onclick = e => { e.preventDefault(); signOut(); };
+  $('cidReset').onclick = e => { e.preventDefault(); lsSet('pt-client-id', ''); CLIENT_ID = ''; tokenClient = null; signOut(); };
+}
+let resumed = false;
+function onSignedIn() {
+  lsSet('pt-was-in', true); renderAuth(); listFolder(); loadRecent(); flush();
+  db.doc('settings').get().then(d => { if (d.exists && d.data().hl) { prefs = JSON.parse(JSON.stringify(d.data())); if (P && P.loaded && mode === 'knit') renderKnit(); } }).catch(() => {});
+  if (!resumed && !P) { resumed = true; const d = lsGet('pt-last', {}); if (d && d.open) openPattern(d.open).then(() => { if (d.mode && P && P.loaded) setMode(d.mode); }); }
+}
+function start() {
+  renderAuth(); renderCrumbs();
+  if (signedIn()) onSignedIn();
+  else {
+    loadRecent(); $('files').innerHTML = '<div class="empty">Sign in with Google to see your Drive.</div>';
+    const d = lsGet('pt-last', {}); if (d && d.open && CLIENT_ID) { resumed = true; openPattern(d.open).then(() => { if (d.mode && P && P.loaded) setMode(d.mode); }); }
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+start();
+}
+</script>
+</body>
+</html>
