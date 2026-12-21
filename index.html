@@ -159,6 +159,8 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 .crop i{position:absolute;left:0;top:0;transform:translateY(-100%);background:var(--teal);color:var(--teal-ink);font:600 12px/1.6 Figtree,sans-serif;padding:0 6px;border-radius:4px 4px 0 0;white-space:nowrap;font-style:normal}
 .crop.sel i{background:var(--coral);color:#fff}
 .hd{position:absolute;width:22px;height:22px;background:var(--coral);border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
+.crop.prev{border:3px dashed var(--coral);background:rgba(255,90,60,.12);pointer-events:none}
+.crop.prev i{background:var(--coral);color:#fff}
 #rubber{position:absolute;border:2px dashed var(--coral);background:rgba(255,90,60,.1);pointer-events:none}
 #side h3{margin:0 0 6px;font-size:20px}
 .sec{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:var(--panel);display:grid;gap:8px}
@@ -176,6 +178,7 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
         <button id="pPrev" class="sm">‹ Page</button>
         <span id="pNum" class="muted"></span>
         <button id="pNext" class="sm">Page ›</button>
+        <button id="autoCh" class="sm pri">Find charts on this page</button>
         <button id="toSecs" class="sm">Sections ↓</button>
         <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it.</span>
       </div>
@@ -815,6 +818,91 @@ function drawCropBoxes() {
     });
   }));
 }
+// ---- find every chart grid on a page ----
+// A chart is an area crossed by long horizontal AND long vertical lines. Text has neither; a key with a few
+// swatches is too small. Each chart is cropped tight to its grid lines.
+async function findChartsOnPage(n) {
+  const bmp = await pageBitmap(n, 1600), W = bmp.width, H = bmp.height;
+  const px = bmp.getContext('2d').getImageData(0, 0, W, H).data, lum = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < lum.length; i++, j += 4) lum[i] = (77 * px[j] + 150 * px[j + 1] + 29 * px[j + 2]) >> 8;
+  const minRun = Math.round(W * .02), T = 6;
+  const Hm = new Uint8Array(W * H), Vm = new Uint8Array(W * H);
+  // a line pixel stands out from the pixels a little above and below it (or left and right): darker on light
+  // squares, lighter on dark ones, in between where a line separates a dark and a light square. Several reaches, so thick lines count too.
+  const line = (l, a, b) => Math.abs(l - a) > T && Math.abs(l - b) > T; // also between a dark and a light square
+  for (const o of [2, 4, 7]) for (let y = o; y < H - o; y++) for (let x = o; x < W - o; x++) {
+    const i = y * W + x, l = lum[i];
+    if (!Hm[i] && line(l, lum[i - o * W], lum[i + o * W])) Hm[i] = 1;
+    if (!Vm[i] && line(l, lum[i - o], lum[i + o])) Vm[i] = 1;
+  }
+  // keep only long runs: grid lines, not bits of letters
+  for (let y = 0; y < H; y++) { let a = -1; for (let x = 0; x <= W; x++) { const on = x < W && Hm[y * W + x]; if (on && a < 0) a = x; if (!on && a >= 0) { if (x - a < minRun) for (let k = a; k < x; k++) Hm[y * W + k] = 0; a = -1; } } }
+  for (let x = 0; x < W; x++) { let a = -1; for (let y = 0; y <= H; y++) { const on = y < H && Vm[y * W + x]; if (on && a < 0) a = y; if (!on && a >= 0) { if (y - a < minRun) for (let k = a; k < y; k++) Vm[k * W + x] = 0; a = -1; } } }
+  // blocks that have both kinds of line nearby are "grid"
+  const B = 12, bw = Math.ceil(W / B), bh = Math.ceil(H / B), bH = new Uint8Array(bw * bh), bV = new Uint8Array(bw * bh);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x, b = ((y / B) | 0) * bw + ((x / B) | 0); if (Hm[i]) bH[b] = 1; if (Vm[i]) bV[b] = 1; }
+  const g = new Uint8Array(bw * bh);
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    if (!bH[by * bw + bx] && !bV[by * bw + bx]) continue;
+    let h = 0, v = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = by + dy, xx = bx + dx; if (yy < 0 || xx < 0 || yy >= bh || xx >= bw) continue; h |= bH[yy * bw + xx]; v |= bV[yy * bw + xx]; }
+    if (h && v) g[by * bw + bx] = 1;
+  }
+  // bridge small gaps (a heavy line, a stretch of solid colour) so one chart stays one piece
+  const gd = new Uint8Array(bw * bh), R = 2;
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) if (g[by * bw + bx]) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const yy = by + dy, xx = bx + dx; if (yy >= 0 && xx >= 0 && yy < bh && xx < bw) gd[yy * bw + xx] = 1; }
+  g.set(gd);
+  // group touching grid blocks
+  const seen = new Uint8Array(bw * bh), found = [];
+  for (let start = 0; start < g.length; start++) {
+    if (!g[start] || seen[start]) continue;
+    const stack = [start]; seen[start] = 1; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, count = 0;
+    while (stack.length) {
+      const b = stack.pop(), bx = b % bw, by = (b / bw) | 0; count++;
+      x0 = Math.min(x0, bx); x1 = Math.max(x1, bx); y0 = Math.min(y0, by); y1 = Math.max(y1, by);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = by + dy, xx = bx + dx; if (yy < 0 || xx < 0 || yy >= bh || xx >= bw) continue; const k = yy * bw + xx; if (g[k] && !seen[k]) { seen[k] = 1; stack.push(k); } }
+    }
+    found.push({ x0: x0 * B, y0: y0 * B, x1: Math.min(W, (x1 + 1) * B), y1: Math.min(H, (y1 + 1) * B), count });
+  }
+  const out = [];
+  for (const r of found) {
+    if (r.x1 - r.x0 < W * .08 || r.y1 - r.y0 < H * .04) continue;
+    // tighten to the outermost grid lines, and count the lines both ways
+    let tx0 = W, tx1 = 0, ty0 = H, ty1 = 0; const rowsY = new Set(), colsX = new Set();
+    for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) { const i = y * W + x; if (Hm[i] || Vm[i]) { tx0 = Math.min(tx0, x); tx1 = Math.max(tx1, x); ty0 = Math.min(ty0, y); ty1 = Math.max(ty1, y); } }
+    for (let y = r.y0; y < r.y1; y++) { let c = 0; for (let x = r.x0; x < r.x1; x++) c += Hm[y * W + x]; if (c > (r.x1 - r.x0) * .5) rowsY.add(Math.round(y / 4)); }
+    for (let x = r.x0; x < r.x1; x++) { let c = 0; for (let y = r.y0; y < r.y1; y++) c += Vm[y * W + x]; if (c > (r.y1 - r.y0) * .5) colsX.add(Math.round(x / 4)); }
+    const lines = set => [...set].sort((a, b) => a - b).filter((v, i, a) => !i || v - a[i - 1] > 1).length;
+    if (lines(rowsY) < 4 || lines(colsX) < 4) continue; // too few lines to be a chart (e.g. a key)
+    const pad = 1;
+    out.push({ x: +((tx0 - pad) / W).toFixed(4), y: +((ty0 - pad) / H).toFixed(4), w: +((tx1 - tx0 + 2 * pad) / W).toFixed(4), h: +((ty1 - ty0 + 2 * pad) / H).toFixed(4) });
+  }
+  // drop a piece that sits inside a bigger chart
+  const inside = (a, b) => { const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)); return ix * iy > .6 * a.w * a.h; };
+  const kept = out.filter(a => !out.some(b => b !== a && b.w * b.h > a.w * a.h && inside(a, b)));
+  // left to right, top to bottom
+  return kept.sort((a, b) => (Math.abs(a.y - b.y) < .05 ? a.x - b.x : a.y - b.y));
+}
+const overlaps = (a, b) => { const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)); return ix * iy > .5 * Math.min(a.w * a.h, b.w * b.h); };
+$('autoCh').onclick = async () => {
+  const btn = $('autoCh'); btn.disabled = true; const label = btn.textContent; btn.textContent = 'Looking…';
+  let found = [];
+  try { found = await findChartsOnPage(page); } catch (e) { toast('Couldn’t look at this page: ' + (e.message || e)); }
+  btn.disabled = false; btn.textContent = label;
+  const have = P.st.sections.flatMap(s => s.crops.filter(c => c.page === page));
+  const fresh = found.filter(f => !have.some(h => overlaps(f, h)));
+  if (!found.length) { toast('No charts found on this page. Drag a box around one to add it by hand.', 5000); return; }
+  if (!fresh.length) { toast('Every chart on this page is already a section.'); return; }
+  // show what was found before adding anything
+  const wrap = $('pgwrap');
+  const n0 = P.st.sections.filter(s => s.type === 'chart').length;
+  fresh.forEach((c, i) => { const d = document.createElement('div'); d.className = 'crop prev'; Object.assign(d.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' }); const t = document.createElement('i'); t.textContent = 'Chart ' + (n0 + i + 1); d.appendChild(t); wrap.appendChild(d); });
+  const ok = await dialog(`Found ${fresh.length} chart${fresh.length > 1 ? 's' : ''}`, [{ type: 'msg', text: `Add ${fresh.length > 1 ? 'them' : 'it'} as chart section${fresh.length > 1 ? 's' : ''}? You can rename, resize or delete any of them afterwards.` }], 'Add');
+  wrap.querySelectorAll('.crop.prev').forEach(e => e.remove());
+  if (!ok) { drawCropBoxes(); return; }
+  fresh.forEach((c, i) => P.st.sections.push({ id: 's' + uid8(), name: 'Chart ' + (n0 + i + 1), type: 'chart', dir: 'up', crops: [{ page, ...c }], show: true, keyId: '', link: '', zoom: 1, dim: true }));
+  save(); drawCropBoxes(); renderSecList();
+  toast(`Added ${fresh.length} chart${fresh.length > 1 ? 's' : ''}. Rename them in the Sections list.`, 4500);
+};
 $('toSecs').onclick = () => $('side').scrollIntoView({ behavior: 'smooth', block: 'start' });
 $('pPrev').onclick = () => { page--; selCrop = null; drawSetupPage(); };
 $('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
