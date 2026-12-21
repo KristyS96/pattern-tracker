@@ -81,6 +81,9 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
 .card{display:block;text-align:left;width:100%;min-height:72px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
 .card{display:grid!important;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center}
+.cw{position:relative}
+.cw .cx{position:absolute;top:6px;right:6px;width:36px;min-height:36px;padding:0;border-radius:50%;background:var(--bg);font-size:18px;line-height:1;color:var(--soft)}
+.cw .card{padding-right:48px}
 .card .th{width:64px;height:64px;border-radius:8px;object-fit:cover;background:#fff;border:1px solid var(--line);display:block}
 .card .th.none{display:grid;place-items:center;color:var(--teal);font-weight:800;font-size:13px}
 .card span{min-width:0;display:grid;gap:2px}
@@ -411,6 +414,12 @@ async function appGet(name) {
     const j = await (await gfetch(`${DAPI}/${f.id}?alt=media`)).json(); localPut(name, j); return j;
   } catch (e) { if (loc) return loc; if (e.code === 'auth' || !navigator.onLine) return null; throw e; }
 }
+async function appDel(name) {
+  try { localStorage.removeItem('pt-doc:' + name); } catch (e) {}
+  dirty.delete(name); saveDirty();
+  await appList(); const f = appFiles.get(name); if (!f) return;
+  await gfetch(`${DAPI}/${f.id}`, { method: 'DELETE' }); appFiles.delete(name);
+}
 function appPut(name, obj) { localPut(name, obj); dirty.add(name); saveDirty(); flushSoon(); }
 let flushT, flushing = false, offlineWarned = false;
 function flushSoon() { clearTimeout(flushT); flushT = setTimeout(flush, 500); }
@@ -592,16 +601,45 @@ async function loadRecent() {
   try {
     const snap = await db.collection('data/users/' + uid).get();
     clearTimeout(timer);
-    const docs = snap.docs.map(d => d.data()).filter(d => d && d.kind === 'pattern' && (d.sections || []).length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const docs = snap.docs.map(d => d.data()).filter(d => d && d.kind === 'pattern' && (d.sections || []).length && !d.archived).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     $('recent').innerHTML = docs.length ? docs.map(d => {
       const secs = (d.sections || []).length;
       const rows = (d.sections || []).filter(s => s.type === 'chart' || s.type === 'text').map(s => `${s.name} row ${(d.prog && d.prog[s.id] || {}).row || 0}`).slice(0, 2).join(' · ');
       const th = typeof d.thumb === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.thumb) ? `<img class="th" alt="" src="${d.thumb}">` : '<span class="th none">PDF</span>';
-      return `<button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}">${th}<span><b>${esc(niceName(d.title))}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></span></button>`;
+      recentDocs.set(d.fileId, d);
+      return `<div class="cw"><button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}">${th}<span><b>${esc(niceName(d.title))}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></span></button><button class="cx" data-rm="${esc(d.fileId)}" aria-label="Remove ${esc(niceName(d.title))} from In progress" title="Remove from In progress">×</button></div>`;
     }).join('') : '<div class="empty">Nothing in progress yet. Open a pattern PDF below to start.</div>';
   } catch (e) { clearTimeout(timer); $('recent').innerHTML = `<div class="empty">Couldn’t load your projects: ${esc(e.message || e)}</div>`; }
 }
-$('recent').addEventListener('click', e => { const b = e.target.closest('.card[data-id]'); if (b) openPattern({ id: b.dataset.id, title: b.dataset.title }); });
+const recentDocs = new Map();
+async function deletePatternData(id) {
+  await appDel(`p_${id}.json`); await appDel(`ink_${id}.json`); inkFiles.delete(id);
+}
+async function removeFromProgress(id) {
+  const d = recentDocs.get(id); if (!d) return;
+  const v = await dialog(`Remove “${niceName(d.title)}”?`, [
+    { id: 'how', label: 'What should happen', type: 'select', value: 'hide', options: [['hide', 'Hide it, keep my setup'], ['delete', 'Delete my setup']] },
+    { type: 'msg', text: 'Hiding keeps its sections, rows and markup, and it comes back when you open the PDF again. Deleting removes them. The PDF in your Google Drive isn’t touched either way.' }
+  ], 'Remove');
+  if (!v) return;
+  try {
+    if (v.how === 'delete') {
+      const ok = await dialog('Delete for good?', [{ type: 'msg', text: `Everything you set up for “${niceName(d.title)}” will be deleted on all your devices. This can’t be undone.` }], 'Delete');
+      if (!ok) return;
+      await deletePatternData(id);
+      try { if ((JSON.parse(localStorage.getItem('pt-last') || '{}').open || {}).id === id) localStorage.setItem('pt-last', '{}'); } catch (e) {}
+      toast('Deleted');
+    } else {
+      await db.doc(`data/users/${uid}/p_${id}`).set({ ...JSON.parse(JSON.stringify(d)), archived: true, updatedAt: Date.now() });
+      toast('Hidden from In progress');
+    }
+  } catch (e) { toast('Couldn’t remove it: ' + (e.message || e)); }
+  recentDocs.delete(id); loadRecent();
+}
+$('recent').addEventListener('click', e => {
+  const x = e.target.closest('button[data-rm]'); if (x) { removeFromProgress(x.dataset.rm); return; }
+  const b = e.target.closest('.card[data-id]'); if (b) openPattern({ id: b.dataset.id, title: b.dataset.title });
+});
 
 /* ---------- pattern state ---------- */
 const HL_PRESETS = [['#ffd400', 'Yellow'], ['#ff5fa2', 'Pink'], ['#3ddc84', 'Green'], ['#4aa8ff', 'Blue'], ['#ff8a00', 'Orange'], ['#b26bff', 'Lilac'], ['#ff3b30', 'Red'], ['#ffffff', 'White']];
@@ -688,6 +726,7 @@ async function openPattern(file) {
   catch (e) { P.st = blankState(file); toast('Couldn’t load saved progress; changes won’t save until it loads.'); return; }
   if (P !== mine) return;
   P.st.title = file.title;
+  if (P.st.archived) { delete P.st.archived; P.saved = true; setTimeout(save, 0); }
   await prefsP;
   P.loaded = true;
   $('notes').value = P.st.notes || '';
