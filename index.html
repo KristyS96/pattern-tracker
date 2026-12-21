@@ -1270,11 +1270,12 @@ function repCounter(s) {
 let lastLoop = null;
 function stepRow(s, delta, seen = new Set()) {
   if (seen.has(s.id)) return; const first = !seen.size; seen.add(s.id);
-  const p = prog(s), n = gridRows(p), loops = n && s.loop !== false && first && Math.abs(delta) === 1;
-  if (loops && delta === 1 && p.row >= n) {
-    p.row = 1; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
-  } else if (loops && delta === -1 && p.row <= 1 && repCounter(s) && repCounter(s).v > 0) {
-    p.row = n; const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
+  // charts and written rows both loop: past the last row, back to the first, counting a repeat
+  const p = prog(s), n = gridRows(p), last = lastRow(p), start = firstRow(p) || 1, loops = last && s.loop !== false && first && Math.abs(delta) === 1;
+  if (loops && delta === 1 && p.row >= last) {
+    p.row = start; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
+  } else if (loops && delta === -1 && p.row <= start && repCounter(s) && repCounter(s).v > 0) {
+    p.row = last; const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
   } else if (hasSteps(p)) p.row = clamp(p.row + delta, firstRow(p), lastRow(p));
   else p.row = n ? clamp(p.row + delta, 1, n) : Math.max(0, p.row + delta);
   P.st.sections.forEach(x => { if (x.link === s.id || s.link === x.id) stepRow(x, delta, seen); });
@@ -1333,10 +1334,9 @@ $('cards').addEventListener('click', async e => {
       written
         ? { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'hand' ? 'hand' : p.how === 'edited' ? 'edit' : 'steps', options: [['steps', 'Find written rows automatically'], ['edit', 'Adjust the rows by hand'], ['hand', 'One highlighter I place by hand']] }
         : { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'count' ? 'count' : p.how === 'hand' ? 'hand' : 'auto', options: [['auto', 'Find the chart’s grid lines'], ['count', 'Split the crop into equal rows'], ['hand', 'Place the highlighter by hand']] },
-      ...(written ? [] : [
-      { id: 'rows', label: 'Number of rows (for equal rows; crop tight to the grid)', value: n ? String(n) : '' },
-      { id: 'loop', label: 'After the last row', type: 'select', value: s.loop === false ? 'n' : 'y', options: [['y', 'Go back to row 1 and count a repeat'], ['n', 'Stop at the last row']] },
-      { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] }]),
+      ...(written ? [] : [{ id: 'rows', label: 'Number of rows (for equal rows; crop tight to the grid)', value: n ? String(n) : '' }]),
+      { id: 'loop', label: 'After the last row', type: 'select', value: s.loop === false ? 'n' : 'y', options: [['y', `Go back to row ${firstRow(p) || 1} and count a repeat`], ['n', 'Stop at the last row']] },
+      { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] },
       { id: 'on', label: 'Row highlighter', type: 'select', value: p.on ? 'y' : 'n', options: [['y', 'Show'], ['n', 'Hide']] },
       { id: 'dim', label: 'Shade the rest of the section', type: 'select', value: s.dim !== false ? 'y' : 'n', options: [['y', 'Yes'], ['n', 'No']] },
       { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] },
@@ -1348,7 +1348,7 @@ $('cards').addEventListener('click', async e => {
       s.type = v.type; s.dir = s.type === 'chart' ? 'up' : 'down'; resetRows(s); stepEdSid = adjustSid = null;
       save(); renderKnit(); toast(`${s.name} is now ${TYPES[s.type].toLowerCase()}. Finding its rows again.`); return;
     }
-    s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; if (!written) { s.loop = v.loop === 'y'; s.repId = v.rep; }
+    s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; s.loop = v.loop === 'y'; s.repId = v.rep;
     const r = parseInt(v.row, 10); if (!isNaN(r) && r >= 0) p.row = r;
     if (written && v.how === 'steps') { if (p.how !== 'steps') { delete p.steps; p.how = ''; p.sv = 0; } adjustSid = stepEdSid = null; }
     else if (written && v.how === 'edit') {
@@ -1386,7 +1386,7 @@ function refreshRows() {
   });
   const s = !$('bbar').hidden && P.st.sections.find(x => x.id === activeTab);
   if (s) {
-    const p = prog(s), n = lastRow(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = gridRows(p) && s.loop !== false && repCounter(s);
+    const p = prog(s), n = lastRow(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = lastRow(p) && s.loop !== false && repCounter(s);
     const st = hasSteps(p) && stepFor(p, p.row);
     $('bName').textContent = s.name + (rc ? ` · ${rc.name} ${rc.v}` : '') + (st && st.from !== st.to ? ` · ${stepName(st)}` : '');
     const now = yarnsAt(s, p.row), nxt = n && p.row < n ? changeAt(s, p.row + 1) : null;
@@ -1402,7 +1402,7 @@ $('bMid').onclick = () => { const s = P && P.st.sections.find(x => x.id === acti
   stepRow(s, id === 'bNext' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); });
   if (lastLoop) {
     const L = lastLoop; lastLoop = null;
-    toast(L.done ? `Repeat done${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''} · back to row 1` : `Back to the last row${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''}`, 5000);
+    toast(L.done ? `Repeat done${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''} · back to row ${prog(L.s).row}` : `Back to the last row${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''}`, 5000);
   } else if (id === 'bNext') { const msg = changeAt(s, prog(s).row); if (msg) toast(`Row ${prog(s).row}: ${msg}`, 6000); }
   if (id === 'bNext' && prog(s).row === 1) { const msg = changeAt(s, 1); if (msg) toast(msg, 6000); }
 });

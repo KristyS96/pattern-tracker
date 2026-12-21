@@ -1,6 +1,6 @@
 // Keeps the app itself on the device so it opens without a connection.
 // Your patterns and progress still come from Google Drive (with a copy kept on the device).
-const CACHE = 'pattern-tracker-v5';
+const CACHE = 'pattern-tracker-v6';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
