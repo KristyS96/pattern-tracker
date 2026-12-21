@@ -142,6 +142,7 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 #status{padding:40px 16px;text-align:center;color:var(--soft)}
 #setup{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:14px max(16px,2vw) 60px;max-width:1400px;margin:0 auto}
 @media(max-width:980px){#setup{grid-template-columns:1fr}}
+@media(min-width:981px){#toSecs{display:none}}
 #pgbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 #pgwrap{position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;background:#fff;user-select:none;-webkit-user-select:none}
 #pgcv{display:block;width:100%;height:auto}
@@ -167,6 +168,7 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
         <button id="pPrev" class="sm">‹ Page</button>
         <span id="pNum" class="muted"></span>
         <button id="pNext" class="sm">Page ›</button>
+        <button id="toSecs" class="sm">Sections ↓</button>
         <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it.</span>
       </div>
       <div id="pgwrap"><canvas id="pgcv"></canvas></div>
@@ -298,13 +300,15 @@ function dialog(title, fields, okText = 'Save') {
     box.innerHTML = `<h3>${esc(title)}</h3>` + fields.map(f => f.type === 'select'
       ? `<label>${esc(f.label)}<select id="dl_${f.id}">${f.options.map(o => `<option value="${esc(o[0])}"${o[0] === f.value ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`
       : f.type === 'msg' ? `<p style="margin:0">${esc(f.text)}</p>`
+      : f.type === 'button' ? `<div class="row"><button type="button" class="sm" data-btn="${esc(f.id)}"${f.danger ? ' style="color:#c0392b;border-color:#e3a59c"' : ''}>${esc(f.label)}</button></div>`
       : `<label>${esc(f.label)}<input type="text" id="dl_${f.id}" value="${esc(f.value || '')}"></label>`).join('') +
       `<div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">${esc(okText)}</button></div>`;
     $('dlg').hidden = false;
     const first = box.querySelector('input,select'); first && first.focus();
     const done = v => { $('dlg').hidden = true; box.onsubmit = null; res(v); };
     $('dlNo').onclick = () => done(null);
-    box.onsubmit = e => { e.preventDefault(); const out = {}; fields.forEach(f => { if (f.id) out[f.id] = $('dl_' + f.id).value; }); done(out); };
+    box.querySelectorAll('button[data-btn]').forEach(b => b.onclick = () => done({ __btn: b.dataset.btn }));
+    box.onsubmit = e => { e.preventDefault(); const out = {}; fields.forEach(f => { if (f.id && f.type !== 'button') out[f.id] = $('dl_' + f.id).value; }); done(out); };
   });
 }
 
@@ -733,6 +737,7 @@ function drawCropBoxes() {
     });
   }));
 }
+$('toSecs').onclick = () => $('side').scrollIntoView({ behavior: 'smooth', block: 'start' });
 $('pPrev').onclick = () => { page--; selCrop = null; drawSetupPage(); };
 $('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
 
@@ -819,7 +824,7 @@ $('secList').addEventListener('change', e => {
   const el = e.target, card = el.closest('.sec'); if (!card || !el.dataset.f) return;
   const s = P.st.sections.find(x => x.id === card.dataset.sid);
   s[el.dataset.f] = el.value;
-  if (el.dataset.f === 'type') { s.dir = s.type === 'chart' ? 'up' : 'down'; }
+  if (el.dataset.f === 'type') { s.dir = s.type === 'chart' ? 'up' : 'down'; resetRows(s); }
   if (el.dataset.f === 'keyId' && el.value) { const k = P.st.sections.find(x => x.id === el.value); if (k) k.show = false; }
   save(); renderSecList(); drawCropBoxes();
 });
@@ -832,14 +837,18 @@ $('secList').addEventListener('click', async e => {
   else if (a === 'down' && i < secs.length - 1) [secs[i + 1], secs[i]] = [secs[i], secs[i + 1]];
   else if (a === 'goto') { page = s.crops[+b.dataset.ci].page; selCrop = { sid: s.id, ci: +b.dataset.ci }; drawSetupPage(); return; }
   else if (a === 'rmcrop') { s.crops.splice(+b.dataset.ci, 1); if (!s.crops.length) secs.splice(i, 1); selCrop = null; }
-  else if (a === 'del') {
-    const ok = await dialog('Delete section?', [{ type: 'msg', text: `“${s.name}” and its row position will be removed. Your PDF and pen markup stay.` }], 'Delete');
-    if (!ok) return;
-    secs.splice(i, 1); secs.forEach(x => { if (x.keyId === s.id) x.keyId = ''; if (x.link === s.id) x.link = ''; }); delete P.st.prog[s.id]; selCrop = null;
-  }
+  else if (a === 'del') { if (!(await deleteSection(s))) return; selCrop = null; }
   save(); renderSecList(); drawCropBoxes();
 });
 
+function resetRows(s) { const p = P.st.prog[s.id]; if (!p) return; delete p.lines; delete p.steps; p.how = ''; p.gv = 0; p.sv = 0; delete p.geo; }
+async function deleteSection(s) {
+  const ok = await dialog('Delete section?', [{ type: 'msg', text: `“${s.name}” and its row position will be removed. Your PDF and pen markup stay.` }], 'Delete');
+  if (!ok) return false;
+  const secs = P.st.sections; secs.splice(secs.indexOf(s), 1);
+  secs.forEach(x => { if (x.keyId === s.id) x.keyId = ''; if (x.link === s.id) x.link = ''; }); delete P.st.prog[s.id];
+  save(); return true;
+}
 /* ---------- knit view ---------- */
 const views = new Map(); // sid -> {sec, layout, canvas, ink, band}
 function prog(s) {
@@ -901,7 +910,7 @@ function renderKnit() {
       <div class="kh"><h4>${esc(s.name)}</h4>
         ${hasRows ? `<div class="rc"><button data-a="prev" aria-label="Back one row">−</button><b>Row ${p.row}</b><button data-a="next" aria-label="Next row">+</button></div>` : ''}
         <div class="kx">${hasRows ? `<button class="sm" data-a="colors" title="Yarn colors">Yarns</button>` : ''}${hasRows ? `<button class="sm hlsw" data-a="hlc" aria-label="Highlighter colors" title="Highlighter colors" style="background:${esc(hlOf(s).c)}"></button>` : ''}<button class="sm" data-a="zo" aria-label="Zoom out">A−</button><button class="sm" data-a="zi" aria-label="Zoom in">A+</button><button class="sm" data-a="fit" aria-label="Fit to card and center">Fit</button>
-        ${hasRows ? `<button class="sm" data-a="more" aria-label="Row options">⋯</button>` : ''}
+<button class="sm" data-a="more" aria-label="Section options">⋯</button>
         ${adjustSid === s.id ? `<button class="sm pri" data-a="done">Done</button>` : ''}${stepEdSid === s.id ? `<button class="sm pri" data-a="stepsdone">Done</button>` : ''}</div>
       </div>
       <div class="kv" data-v="main"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas>${hasRows ? `<div class="shade" data-s="top" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="shade" data-s="bot" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="band" ${p.on ? '' : 'hidden'}><div class="grip" aria-label="Resize highlighter"></div></div>${s.type === 'text' ? '<div class="sted"></div>' : ''}` : ''}</div></div>
@@ -1311,7 +1320,15 @@ $('cards').addEventListener('click', async e => {
   }
   if (a === 'more') {
     const n = gridRows(p), written = s.type === 'text';
+    if (s.type !== 'chart' && s.type !== 'text') {
+      const v2 = await dialog(s.name, [{ id: 'type', label: 'Section type', type: 'select', value: s.type, options: Object.entries(TYPES) }, { type: 'button', id: 'del', label: 'Delete this section', danger: true }]);
+      if (!v2) return;
+      if (v2.__btn === 'del') { if (await deleteSection(s)) renderKnit(); return; }
+      if (v2.type !== s.type) { s.type = v2.type; s.dir = s.type === 'chart' ? 'up' : 'down'; resetRows(s); save(); renderKnit(); }
+      return;
+    }
     const v = await dialog(s.name, [
+      { id: 'type', label: 'Section type', type: 'select', value: s.type, options: Object.entries(TYPES) },
       { id: 'row', label: 'Set row number', value: String(p.row) },
       written
         ? { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'hand' ? 'hand' : p.how === 'edited' ? 'edit' : 'steps', options: [['steps', 'Find written rows automatically'], ['edit', 'Adjust the rows by hand'], ['hand', 'One highlighter I place by hand']] }
@@ -1322,9 +1339,15 @@ $('cards').addEventListener('click', async e => {
       { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] }]),
       { id: 'on', label: 'Row highlighter', type: 'select', value: p.on ? 'y' : 'n', options: [['y', 'Show'], ['n', 'Hide']] },
       { id: 'dim', label: 'Shade the rest of the section', type: 'select', value: s.dim !== false ? 'y' : 'n', options: [['y', 'Yes'], ['n', 'No']] },
-      { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] }
+      { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] },
+      { type: 'button', id: 'del', label: 'Delete this section', danger: true }
     ]);
     if (!v) return;
+    if (v.__btn === 'del') { if (await deleteSection(s)) { stepEdSid = adjustSid = null; renderKnit(); } return; }
+    if (v.type !== s.type) {
+      s.type = v.type; s.dir = s.type === 'chart' ? 'up' : 'down'; resetRows(s); stepEdSid = adjustSid = null;
+      save(); renderKnit(); toast(`${s.name} is now ${TYPES[s.type].toLowerCase()}. Finding its rows again.`); return;
+    }
     s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; if (!written) { s.loop = v.loop === 'y'; s.repId = v.rep; }
     const r = parseInt(v.row, 10); if (!isNaN(r) && r >= 0) p.row = r;
     if (written && v.how === 'steps') { if (p.how !== 'steps') { delete p.steps; p.how = ''; p.sv = 0; } adjustSid = stepEdSid = null; }
