@@ -592,7 +592,7 @@ async function loadRecent() {
   try {
     const snap = await db.collection('data/users/' + uid).get();
     clearTimeout(timer);
-    const docs = snap.docs.map(d => d.data()).filter(d => d && d.kind === 'pattern').sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const docs = snap.docs.map(d => d.data()).filter(d => d && d.kind === 'pattern' && (d.sections || []).length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     $('recent').innerHTML = docs.length ? docs.map(d => {
       const secs = (d.sections || []).length;
       const rows = (d.sections || []).filter(s => s.type === 'chart' || s.type === 'text').map(s => `${s.name} row ${(d.prog && d.prog[s.id] || {}).row || 0}`).slice(0, 2).join(' · ');
@@ -625,6 +625,8 @@ const inkPath = () => `data/users/${uid}/ink/${P.file.id}`;
 let saveT;
 function save() {
   if (!P || !P.loaded) return;
+  if (!P.st.sections.length && !P.saved) return; // just looking: nothing to keep until a section is cropped
+  P.saved = true;
   P.st.updatedAt = Date.now(); P.st.rev = (P.st.rev || 0) + 1; P.st.dev = DEV;
   clearTimeout(saveT);
   saveT = setTimeout(async () => { if (!db || !uid) return; try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) { toast('Couldn’t save progress: ' + (e.message || e)); } }, 600);
@@ -651,6 +653,7 @@ async function openPattern(file) {
   const stP = (async () => {
     if (!db || !uid) return blankState(file);
     const s = await db.doc(`data/users/${uid}/p_${file.id}`).get();
+    if (s.exists && (s.data().sections || []).length) mine.saved = true;
     return s.exists ? { ...blankState(file), ...JSON.parse(JSON.stringify(s.data())) } : blankState(file);
   })();
   const inkP = (async () => {
