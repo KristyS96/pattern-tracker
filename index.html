@@ -1150,7 +1150,7 @@ async function layoutView(v) {
     if (p.how === 'edited' && changed && known) { p.geo = geoSig(s); save(); toast(`${s.name} changed shape. Use ⋯ › Find written rows automatically to redo its rows.`, 6000); }
     else if (p.how !== 'edited' && (!hasSteps(p) || p.sv !== 1 || changed)) findSteps(v, known && !changed);
   } else if (s.type === 'chart' || s.type === 'text') {
-    if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 5 || changed))) findRows(v, s.type === 'text' && !(changed && known));
+    if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 6 || changed))) findRows(v, s.type === 'text' && !(changed && known));
     else if (changed && !known) { p.geo = geoSig(s); save(); }
     else if (changed) {
       p.geo = geoSig(s); save();
@@ -1355,6 +1355,43 @@ function detectGrid(v, ya = 0, yb = v.pg.height) {
     if (c.length > chain.length) chain = c;
   }
   if (chain.length < 4) return null;
+  // A solid area (a big motif, a stripe) can hide the grid lines for many rows and break the run of lines in two.
+  // Join runs on either side of such a gap when the gap is a whole number of rows, filling in the hidden rows
+  // evenly between the real lines on each side, so nothing is guessed from one end and errors can't build up.
+  {
+    const runs = []; const used = new Set();
+    for (let i = 0; i < peaks.length; i++) {
+      if (used.has(peaks[i])) continue;
+      const c = [peaks[i]];
+      for (;;) {
+        let got = false;
+        for (let skip = 1; skip <= 4 && !got; skip++) {
+          const last = c[c.length - 1], want = last + m * skip;
+          const nx = peaks.find(y => Math.abs(y - want) <= tol * Math.min(skip, 2));
+          if (nx != null) { for (let k = 1; k < skip; k++) c.push(last + (nx - last) * k / skip); c.push(nx); got = true; }
+        }
+        if (!got) break;
+      }
+      c.forEach(y => used.add(y));
+      if (c.length >= 3) runs.push(c);
+    }
+    runs.sort((a, b) => a[0] - b[0]);
+    // grow outwards from the longest run
+    const start = runs.reduce((a, r) => (r.length > a.length ? r : a), runs[0] || chain);
+    let merged = start.slice();
+    const fits = gapRows => { const k = Math.round(gapRows); return k >= 1 && Math.abs(gapRows - k) < .2 + .02 * k ? k : 0; };
+    for (const r of runs.filter(r => r[0] > start[start.length - 1])) {
+      const end = merged[merged.length - 1], k = fits((r[0] - end) / m); if (!k) break;
+      for (let j = 1; j < k; j++) merged.push(end + (r[0] - end) * j / k);
+      merged.push(...r);
+    }
+    for (const r of runs.filter(r => r[r.length - 1] < start[0]).reverse()) {
+      const first = merged[0], last = r[r.length - 1], k = fits((first - last) / m); if (!k) break;
+      const fill = []; for (let j = 1; j < k; j++) fill.push(last + (first - last) * j / k);
+      merged = [...r, ...fill, ...merged];
+    }
+    if (merged.length > chain.length) chain = merged;
+  }
   // a border right at the crop's edge has nothing beyond it to compare with, so it isn't seen as a line;
   // extend the rows out to the edge for as long as the strip still looks like chart (has vertical grid lines)
   // does this strip still look like chart? It does if it has vertical grid lines: columns darker than the columns
@@ -1375,13 +1412,15 @@ function detectGrid(v, ya = 0, yb = v.pg.height) {
   for (let g = 0; g < 200; g++) {
     const top = chain[0], edge = top < m * 1.35;
     if (top < m * .6 || !hasGrid(Math.max(0, top - m) + 1, top - Math.max(3, m * .25), edge)) break;
-    chain.unshift(top - m < m * .25 ? 0 : top - m);
+    const want = top - m, snap = peaks.find(y => Math.abs(y - want) <= tol);
+    chain.unshift(snap != null ? snap : want < m * .25 ? 0 : want);
     if (chain[0] === 0) break;
   }
   for (let g = 0; g < 200; g++) {
     const bot = chain[chain.length - 1], edge = H - bot < m * 1.35;
     if (H - bot < m * .6 || !hasGrid(bot + Math.max(3, m * .25), Math.min(H, bot + m) - 1, edge)) break;
-    chain.push(H - (bot + m) < m * .25 ? H : bot + m);
+    const want = bot + m, snap = peaks.find(y => Math.abs(y - want) <= tol);
+    chain.push(snap != null ? snap : H - want < m * .25 ? H : want);
     if (chain[chain.length - 1] === H) break;
   }
   return { lines: chain.map(y => ya + clamp(y, 0, H)), m };
@@ -1475,7 +1514,7 @@ function gridFor(v) {
 }
 function findRows(v, quiet) {
   const s = v.sec, p = prog(s);
-  const L = gridFor(v); p.gv = 5; p.geo = geoSig(s);
+  const L = gridFor(v); p.gv = 6; p.geo = geoSig(s);
   if (L) { p.lines = L; p.how = 'auto'; p.row = clamp(p.row || 1, 1, L.length - 1); if (!quiet) toast(`Found ${L.length - 1} rows in ${s.name}`); }
   else { p.how = 'none'; if (!quiet) toast(`Couldn’t find grid lines in ${s.name}. Use ⋯ to enter the row count or place it by hand.`, 5000); }
   save(); placeBand(v); refreshRows();
