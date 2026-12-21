@@ -240,6 +240,11 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 #hlPrev{height:44px;border-radius:8px;background:repeating-linear-gradient(90deg,#fff 0 18px,#1b4f80 18px 36px);position:relative;overflow:hidden;border:1px solid var(--line)}
 #hlPrev i{position:absolute;inset:12px 0;border-block:2px solid;font-style:normal}
 .band .grip{position:absolute;left:50%;bottom:-12px;transform:translateX(-50%);width:44px;height:22px;border-radius:11px;background:var(--hlb,#e0b800);cursor:ns-resize;touch-action:none}
+.sted{position:absolute;inset:0;pointer-events:none}
+.sted.on{pointer-events:auto;cursor:copy;touch-action:none;background:rgba(255,255,255,.01)}
+.sb{position:absolute;left:0;right:0;height:0;border-top:3px dashed var(--coral);cursor:ns-resize}
+.sb::after{content:"";position:absolute;left:0;right:0;top:-8px;height:16px}
+.sl{position:absolute;left:4px;transform:translateY(3px);background:var(--coral);color:#fff;font:600 12px/1.6 Figtree,sans-serif;padding:0 6px;border-radius:4px;pointer-events:none;white-space:nowrap}
 .band{pointer-events:none}.band.adj{pointer-events:auto;outline:2px dashed var(--coral)}.band:not(.adj) .grip{display:none}
 .keyin{border-top:1px dashed var(--line);padding:6px 10px 10px}
 .keyin small{color:var(--soft)}
@@ -846,10 +851,17 @@ function prog(s) {
 const dirOf = s => s.dir === 'up' ? -1 : 1;
 function posFor(s, p, row) { return p.y0 + dirOf(s) * (row - p.r0) * p.pitch; }
 const gridRows = p => p.lines && p.lines.length > 1 ? p.lines.length - 1 : 0;
+// written instructions: p.steps = [{y0, y1, from, to, label}] top to bottom, as fractions of the section height
+const hasSteps = p => !!(p.steps && p.steps.length);
+const lastRow = p => gridRows(p) || (hasSteps(p) ? Math.max(...p.steps.map(x => x.to)) : 0);
+const firstRow = p => hasSteps(p) ? Math.min(...p.steps.map(x => x.from)) : (gridRows(p) ? 1 : 0);
+function stepFor(p, row) { let best = p.steps[0]; for (const x of p.steps) { if (row >= x.from && row <= x.to) return x; if (x.from <= row) best = x; } return best; }
+const stepName = x => x.from === x.to ? 'Row ' + x.from : `Rows ${x.from}–${x.to}`;
 // where the band sits for the current row, as fractions of the section height
 function bandRect(s, p) {
   const n = gridRows(p);
   if (n) { const r = clamp(p.row || 1, 1, n); const i = s.dir === 'up' ? n - r : r - 1; return { y: p.lines[i], h: p.lines[i + 1] - p.lines[i] }; }
+  if (hasSteps(p)) { const x = stepFor(p, p.row); return { y: x.y0, h: x.y1 - x.y0 }; }
   return { y: clamp(posFor(s, p, p.row), 0, 1 - p.h), h: p.h };
 }
 function renderCtrs() {
@@ -890,9 +902,9 @@ function renderKnit() {
         ${hasRows ? `<div class="rc"><button data-a="prev" aria-label="Back one row">−</button><b>Row ${p.row}</b><button data-a="next" aria-label="Next row">+</button></div>` : ''}
         <div class="kx">${hasRows ? `<button class="sm" data-a="colors" title="Yarn colors">Yarns</button>` : ''}${hasRows ? `<button class="sm hlsw" data-a="hlc" aria-label="Highlighter colors" title="Highlighter colors" style="background:${esc(hlOf(s).c)}"></button>` : ''}<button class="sm" data-a="zo" aria-label="Zoom out">A−</button><button class="sm" data-a="zi" aria-label="Zoom in">A+</button><button class="sm" data-a="fit" aria-label="Fit to card and center">Fit</button>
         ${hasRows ? `<button class="sm" data-a="more" aria-label="Row options">⋯</button>` : ''}
-        ${adjustSid === s.id ? `<button class="sm pri" data-a="done">Done</button>` : ''}</div>
+        ${adjustSid === s.id ? `<button class="sm pri" data-a="done">Done</button>` : ''}${stepEdSid === s.id ? `<button class="sm pri" data-a="stepsdone">Done</button>` : ''}</div>
       </div>
-      <div class="kv" data-v="main"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas>${hasRows ? `<div class="shade" data-s="top" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="shade" data-s="bot" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="band" ${p.on ? '' : 'hidden'}><div class="grip" aria-label="Resize highlighter"></div></div>` : ''}</div></div>
+      <div class="kv" data-v="main"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas>${hasRows ? `<div class="shade" data-s="top" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="shade" data-s="bot" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="band" ${p.on ? '' : 'hidden'}><div class="grip" aria-label="Resize highlighter"></div></div>${s.type === 'text' ? '<div class="sted"></div>' : ''}` : ''}</div></div>
       ${key ? `<div class="keyin"><small>${esc(key.name)}</small><div class="kv" data-v="key" data-kid="${esc(key.id)}" style="max-height:none"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas></div></div></div>` : ''}
     </article>`;
   }).join('') : '<div class="empty">No sections are shown. Switch to “Set up sections” and turn one on.</div>';
@@ -902,7 +914,7 @@ function renderKnit() {
       const sec = kv.dataset.v === 'key' ? P.st.sections.find(x => x.id === kv.dataset.kid) : s;
       const v = { sec, kv, card, isKey: kv.dataset.v === 'key' };
       views.set(sec.id + (v.isKey ? ':k' : ''), v);
-      layoutView(v); bindInk(v); if (!v.isKey) { bindBand(v); bindDoubleTap(v); }
+      layoutView(v); bindInk(v); if (!v.isKey) { bindBand(v); bindDoubleTap(v); bindStepEd(v); }
     });
   });
   applyTool();
@@ -944,7 +956,10 @@ async function layoutView(v) {
   try { v.raw = ctx.getImageData(0, 0, pg.width, pg.height); } catch (e) { v.raw = null; }
   const p = prog(s);
   const changed = p.geo !== geoSig(s), known = p.geo !== undefined;
-  if (s.type === 'chart' || s.type === 'text') {
+  if (s.type === 'text' && p.how !== 'hand' && p.how !== 'count') {
+    if (p.how === 'edited' && changed && known) { p.geo = geoSig(s); save(); toast(`${s.name} changed shape. Use ⋯ › Find written rows automatically to redo its rows.`, 6000); }
+    else if (p.how !== 'edited' && (!hasSteps(p) || p.sv !== 1 || changed)) findSteps(v, known && !changed);
+  } else if (s.type === 'chart' || s.type === 'text') {
     if ((!p.lines && !p.how) || ((p.how === 'auto' || p.how === 'none') && (p.gv !== 5 || changed))) findRows(v, s.type === 'text' && !(changed && known));
     else if (changed && !known) { p.geo = geoSig(s); save(); }
     else if (changed) {
@@ -956,6 +971,131 @@ async function layoutView(v) {
   recolor(v);
   placeBand(v);
   if (!v.shown) { v.shown = true; centerOnRow(v, 'auto'); }
+}
+
+/* ---------- written instructions: one step per row, each its own height ---------- */
+let stepEdSid = null; // section whose rows are being adjusted by hand
+const ROW_RE = /^\s*(?:rows?|rnds?|rounds?|r)\.?\s*(\d+)(?:\s*(?:-|–|—|to|through|thru|&|and)\s*(\d+))?(?!\d)/i;
+const NUM_RE = /^\s*(\d+)\s*[.:)]\s*\S/;
+// lines of real text in the section (from the PDF's text layer), top to bottom, as fractions of the section height
+async function textLines(v) {
+  const out = [];
+  for (const part of v.parts) {
+    const c = part.c, sz = P.sizes[c.page]; let tc;
+    try { tc = await (await P.pdf.getPage(c.page)).getTextContent(); } catch (e) { continue; }
+    const items = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const t = it.transform, h = Math.hypot(t[2], t[3]) || it.height || 0; if (!h) continue;
+      const x = t[4] / sz.w, w = (it.width || 0) / sz.w, base = 1 - t[5] / sz.h, top = base - h * .85 / sz.h, bot = base + h * .25 / sz.h;
+      const cx = x + w / 2, cy = (top + bot) / 2;
+      if (cx < c.x || cx > c.x + c.w || cy < c.y || cy > c.y + c.h) continue;
+      items.push({ x, top, bot, base, h: h / sz.h, str: it.str });
+    }
+    items.sort((a, b) => a.base - b.base || a.x - b.x);
+    const lines = [];
+    for (const it of items) {
+      const L = lines.find(l => Math.abs(l.base - it.base) < Math.min(l.h, it.h) * .5);
+      if (L) { L.items.push(it); L.top = Math.min(L.top, it.top); L.bot = Math.max(L.bot, it.bot); L.h = Math.max(L.h, it.h); }
+      else lines.push({ base: it.base, top: it.top, bot: it.bot, h: it.h, items: [it] });
+    }
+    lines.sort((a, b) => a.base - b.base);
+    const toSec = y => (part.y + (clamp(y, c.y, c.y + c.h) - c.y) / c.h * part.h) / v.H;
+    for (const L of lines) {
+      L.items.sort((a, b) => a.x - b.x);
+      out.push({ text: L.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim(), y0: toSec(L.top), y1: toSec(L.bot) });
+    }
+  }
+  return out.filter(l => l.text && l.y1 > l.y0);
+}
+// scanned pages have no text layer: find lines of print from the gaps between them
+function imageLines(v) {
+  if (!v.raw) return [];
+  const { data: px, width: W, height: H } = v.raw, ink = new Float32Array(H);
+  for (let y = 0; y < H; y++) { let n = 0; for (let x = 0; x < W; x += 2) { const j = (y * W + x) * 4; if (77 * px[j] + 150 * px[j + 1] + 29 * px[j + 2] < 150 * 256) n++; } ink[y] = n / (W / 2); }
+  const runs = []; let a = -1;
+  for (let y = 0; y <= H; y++) { const on = y < H && ink[y] > .004; if (on && a < 0) a = y; if (!on && a >= 0) { runs.push([a, y]); a = -1; } }
+  const tall = runs.map(r => r[1] - r[0]).filter(h => h > 2).sort((x, y) => x - y); if (!tall.length) return [];
+  const med = tall[Math.floor(tall.length / 2)], merged = [];
+  for (const r of runs) { if (r[1] - r[0] < 2) continue; const last = merged[merged.length - 1]; if (last && r[0] - last[1] < med * .3) last[1] = r[1]; else merged.push([...r]); }
+  return merged.filter(r => r[1] - r[0] > med * .35).map(r => ({ text: '', y0: r[0] / H, y1: r[1] / H }));
+}
+function stepsFromLines(lines) {
+  let marks = lines.map(l => { const m = l.text.match(ROW_RE); return m ? { a: +m[1], b: m[2] ? +m[2] : +m[1] } : null; });
+  if (!marks.some(Boolean)) { const n2 = lines.map(l => { const m = l.text.match(NUM_RE); return m ? { a: +m[1], b: +m[1] } : null; }); if (n2.filter(Boolean).length >= 2) marks = n2; }
+  const steps = [];
+  if (marks.some(Boolean)) {
+    // a row runs from its label to just before the next label; lines that wrap belong to it, but a paragraph break ends it
+    let cur = null, prevBot = 0;
+    lines.forEach((l, i) => {
+      const mk = marks[i], lh = l.y1 - l.y0;
+      if (mk) { const f = Math.min(mk.a, mk.b), t = Math.max(mk.a, mk.b); cur = { y0: l.y0, y1: l.y1, from: f, to: t, label: true, orig: { from: f, to: t } }; steps.push(cur); }
+      else if (cur && l.y0 - prevBot < lh * 1.1) cur.y1 = l.y1;
+      else cur = null;
+      prevBot = l.y1;
+    });
+  } else lines.forEach((l, i) => steps.push({ y0: l.y0, y1: l.y1, from: i + 1, to: i + 1, label: false }));
+  // share the gap between neighbours so the highlight covers the whole row
+  for (let i = 0; i < steps.length; i++) {
+    const a = steps[i], b = steps[i + 1], h = a.y1 - a.y0;
+    if (b) { const g = b.y0 - a.y1; if (g > 0 && g < h * 3) { const mid = a.y1 + g / 2; a.y1 = mid; b.y0 = mid; } }
+  }
+  if (steps.length) { const pad = Math.min(.01, (steps[0].y1 - steps[0].y0) * .15); steps[0].y0 = Math.max(0, steps[0].y0 - pad); const z = steps[steps.length - 1]; z.y1 = Math.min(1, z.y1 + pad); }
+  steps.forEach(x => { x.y0 = +x.y0.toFixed(5); x.y1 = +x.y1.toFixed(5); });
+  return steps;
+}
+async function findSteps(v, quiet) {
+  const s = v.sec, p = prog(s); p.sv = 1; p.geo = geoSig(s);
+  let lines = await textLines(v), src = 'text';
+  if (!lines.length) { lines = imageLines(v); src = 'image'; }
+  if (!views.has(s.id)) return;
+  if (!lines.length) { delete p.steps; p.how = 'none'; if (!quiet) toast(`Couldn’t find any text in ${s.name}. Use ⋯ to place the highlighter by hand.`, 5000); }
+  else {
+    p.steps = stepsFromLines(lines); p.how = 'steps'; p.stSrc = src; delete p.lines;
+    p.row = clamp(p.row || firstRow(p), firstRow(p), lastRow(p));
+    const labeled = p.steps.some(x => x.label);
+    if (!quiet) toast(labeled ? `Found rows ${firstRow(p)}–${lastRow(p)} in ${s.name}` : `Found ${p.steps.length} lines in ${s.name}${src === 'image' ? ' (scanned page)' : ''}`, 4000);
+  }
+  save(); placeBand(v); refreshRows();
+}
+// after a hand edit, unlabelled rows follow on from the row before them
+// rows keep the numbers printed in the pattern unless an edit pushes into them; everything else follows on
+function renumber(st) {
+  let prev = null;
+  for (const x of st) {
+    const next = (prev ? prev.to : 0) + 1;
+    if (x.orig && x.orig.from >= next) { x.from = x.orig.from; x.to = x.orig.to; x.label = true; }
+    else { const span = Math.max(0, x.to - x.from); x.from = next; x.to = next + span; x.label = false; }
+    prev = x;
+  }
+}
+function renderStepEd(v) {
+  const ed = v.kv.querySelector('.sted'); if (!ed) return;
+  const on = stepEdSid === v.sec.id, st = prog(v.sec).steps || [];
+  ed.classList.toggle('on', on);
+  ed.innerHTML = on ? st.map((x, i) => `<div class="sl" style="top:${x.y0 * v.H}px">${esc(stepName(x))}</div>` + (i < st.length - 1 ? `<div class="sb" data-i="${i}" style="top:${x.y1 * v.H}px"></div>` : '')).join('') : '';
+}
+function bindStepEd(v) {
+  const ed = v.kv.querySelector('.sted'); if (!ed) return; let d = null;
+  const fy = e => (e.clientY - ed.getBoundingClientRect().top) / v.H;
+  ed.addEventListener('pointerdown', e => {
+    if (stepEdSid !== v.sec.id) return; e.preventDefault(); ed.setPointerCapture(e.pointerId);
+    const b = e.target.closest('.sb'); d = { i: b ? +b.dataset.i : -1, y: e.clientY, moved: false };
+  });
+  ed.addEventListener('pointermove', e => {
+    if (!d || d.i < 0) return; if (Math.abs(e.clientY - d.y) > 5) d.moved = true; if (!d.moved) return;
+    const st = prog(v.sec).steps, i = d.i, y = clamp(fy(e), st[i].y0 + .004, st[i + 1].y1 - .004);
+    st[i].y1 = st[i + 1].y0 = +y.toFixed(5); renderStepEd(v); placeBand(v);
+  });
+  ed.addEventListener('pointerup', e => {
+    if (!d) return; const D = d; d = null; const p = prog(v.sec), st = p.steps;
+    if (D.i >= 0 && !D.moved) { const a = st[D.i], b = st[D.i + 1]; a.y1 = b.y1; if (b.orig) { a.to = Math.max(a.to, b.to); if (a.orig) a.orig.to = Math.max(a.orig.to, b.orig.to); } st.splice(D.i + 1, 1); }
+    else if (D.i < 0) {
+      const f = fy(e), k = st.findIndex(x => f > x.y0 + .003 && f < x.y1 - .003);
+      if (k >= 0) { const a = st[k], nb = { y0: +f.toFixed(5), y1: a.y1, from: a.from + 1, to: Math.max(a.to, a.from + 1), label: false }; a.y1 = nb.y0; if (nb.to > nb.from && a.orig) { nb.orig = { from: a.from + 1, to: a.orig.to }; a.orig = { from: a.orig.from, to: a.orig.from }; } a.to = a.from; st.splice(k + 1, 0, nb); }
+    }
+    renumber(st); p.how = 'edited'; p.row = clamp(p.row, firstRow(p), lastRow(p)); save(); renderStepEd(v); placeBand(v); refreshRows();
+  });
 }
 
 /* highlighter band */
@@ -972,6 +1112,7 @@ function placeBand(v) {
   if (st) { st.style.top = '0px'; st.style.height = t + 'px'; }
   if (sb) { sb.style.top = b + 'px'; sb.style.height = Math.max(0, v.H - b) + 'px'; }
   band.classList.toggle('adj', adjustSid === s.id);
+  renderStepEd(v);
 }
 // Find the chart's horizontal grid lines: rows of pixels that are darker than the pixels just above and below them.
 function detectGrid(v, ya = 0, yb = v.pg.height) {
@@ -1056,14 +1197,14 @@ function detectGrid(v, ya = 0, yb = v.pg.height) {
   return { lines: chain.map(y => ya + clamp(y, 0, H)), m };
 }
 function goRow(s, target) {
-  const p = prog(s), n = gridRows(p), from = p.row;
-  const to = n ? clamp(target, 1, n) : Math.max(0, target);
+  const p = prog(s), n = lastRow(p), from = p.row;
+  const to = n ? clamp(target, firstRow(p) || 1, n) : Math.max(0, target);
   if (to === from) return;
   stepRow(s, to - from); save(); refreshRows(); views.forEach(x => { if (!x.isKey) keepRowInView(x); });
   toast(`Row ${from} → row ${prog(s).row}`);
 }
 function gotoDialog(s) {
-  const p = prog(s), n = gridRows(p), first = n ? 1 : 0;
+  const p = prog(s), n = lastRow(p), first = firstRow(p);
   const box = $('dlgBox');
   box.innerHTML = `<h3>Go to a row</h3>
     <p class="muted" style="margin:0">${esc(s.name)} · you're on row ${p.row}${n ? ` of ${n}` : ''}</p>
@@ -1082,12 +1223,14 @@ function bindDoubleTap(v) {
   let last = null;
   v.kv.addEventListener('pointerup', e => {
     if (pick && pick.sid === v.sec.id) { e.preventDefault(); pick.cb(sampleAt(v, e.clientX, e.clientY)); return; }
-    if (tool !== 'move' || adjustSid) return;
+    if (tool !== 'move' || adjustSid || stepEdSid) return;
     const now = Date.now(), here = { t: now, x: e.clientX, y: e.clientY };
     if (last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) {
       last = null;
-      const s = v.sec, p = prog(s), n = gridRows(p); if (!n) { toast('Double-tap works once the chart’s rows are found. Use the row number below instead.'); return; }
+      const s = v.sec, p = prog(s), n = gridRows(p);
       const f = (e.clientY - v.kv.querySelector('.stage').getBoundingClientRect().top) / v.H;
+      if (hasSteps(p)) { const x = p.steps.find(q => f >= q.y0 && f < q.y1); if (x) goRow(s, x.from); return; }
+      if (!n) { toast('Double-tap works once the rows are found. Use the row number below instead.'); return; }
       let i = p.lines.findIndex((y, k) => k < n && f >= y && f < p.lines[k + 1]); if (i < 0) return;
       goRow(s, s.dir === 'up' ? n - i : i + 1);
     } else last = here;
@@ -1123,7 +1266,8 @@ function stepRow(s, delta, seen = new Set()) {
     p.row = 1; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
   } else if (loops && delta === -1 && p.row <= 1 && repCounter(s) && repCounter(s).v > 0) {
     p.row = n; const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
-  } else p.row = n ? clamp(p.row + delta, 1, n) : Math.max(0, p.row + delta);
+  } else if (hasSteps(p)) p.row = clamp(p.row + delta, firstRow(p), lastRow(p));
+  else p.row = n ? clamp(p.row + delta, 1, n) : Math.max(0, p.row + delta);
   P.st.sections.forEach(x => { if (x.link === s.id || s.link === x.id) stepRow(x, delta, seen); });
 }
 const geoSig = s => s.crops.map(c => [c.page, c.x, c.y, c.w, c.h].join(',')).join('|');
@@ -1152,6 +1296,7 @@ $('cards').addEventListener('click', async e => {
   if (a === 'next' || a === 'prev') { stepRow(s, a === 'next' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); }); return; }
   if (a === 'hlc') { hlDialog(s); return; }
   if (a === 'colors') { colorsDialog(s); return; }
+  if (a === 'stepsdone') { stepEdSid = null; renderKnit(); toast(`${s.name}: ${prog(s).steps.length} rows`); return; }
   if (a === 'done') { adjustSid = null; renderKnit(); toast(`Highlighter set for row ${p.row}`); return; }
   if (a === 'hl') { p.on = !p.on; save(); renderKnit(); return; }
   if (a === 'zi' || a === 'zo' || a === 'fit') {
@@ -1165,30 +1310,39 @@ $('cards').addEventListener('click', async e => {
     return;
   }
   if (a === 'more') {
-    const n = gridRows(p);
+    const n = gridRows(p), written = s.type === 'text';
     const v = await dialog(s.name, [
       { id: 'row', label: 'Set row number', value: String(p.row) },
-      { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'count' ? 'count' : p.how === 'hand' ? 'hand' : 'auto', options: [['auto', 'Find the chart’s grid lines'], ['count', 'Split the crop into equal rows'], ['hand', 'Place the highlighter by hand']] },
+      written
+        ? { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'hand' ? 'hand' : p.how === 'edited' ? 'edit' : 'steps', options: [['steps', 'Find written rows automatically'], ['edit', 'Adjust the rows by hand'], ['hand', 'One highlighter I place by hand']] }
+        : { id: 'how', label: 'How rows are found', type: 'select', value: p.how === 'count' ? 'count' : p.how === 'hand' ? 'hand' : 'auto', options: [['auto', 'Find the chart’s grid lines'], ['count', 'Split the crop into equal rows'], ['hand', 'Place the highlighter by hand']] },
+      ...(written ? [] : [
       { id: 'rows', label: 'Number of rows (for equal rows; crop tight to the grid)', value: n ? String(n) : '' },
       { id: 'loop', label: 'After the last row', type: 'select', value: s.loop === false ? 'n' : 'y', options: [['y', 'Go back to row 1 and count a repeat'], ['n', 'Stop at the last row']] },
-      { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] },
+      { id: 'rep', label: 'Count repeats on', type: 'select', value: s.repId === '' ? '' : (repCounter(s) || {}).id || '', options: [...P.st.counters.map(c => [c.id, c.name]), ['', 'Don’t count']] }]),
       { id: 'on', label: 'Row highlighter', type: 'select', value: p.on ? 'y' : 'n', options: [['y', 'Show'], ['n', 'Hide']] },
       { id: 'dim', label: 'Shade the rest of the section', type: 'select', value: s.dim !== false ? 'y' : 'n', options: [['y', 'Yes'], ['n', 'No']] },
       { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] }
     ]);
     if (!v) return;
-    s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; s.loop = v.loop === 'y'; s.repId = v.rep;
+    s.dim = v.dim === 'y'; s.dir = v.dir; p.on = v.on === 'y'; if (!written) { s.loop = v.loop === 'y'; s.repId = v.rep; }
     const r = parseInt(v.row, 10); if (!isNaN(r) && r >= 0) p.row = r;
-    if (v.how === 'auto') { delete p.lines; p.how = ''; adjustSid = null; }
+    if (written && v.how === 'steps') { if (p.how !== 'steps') { delete p.steps; p.how = ''; p.sv = 0; } adjustSid = stepEdSid = null; }
+    else if (written && v.how === 'edit') {
+      if (!hasSteps(p)) { toast('No rows to adjust yet. Choose “Find written rows automatically” first.'); return; }
+      p.how = 'edited'; stepEdSid = s.id; adjustSid = null;
+      toast('Tap between two lines to start a new row there. Tap a dashed line to remove it, or drag it to move it. Then tap Done.', 7000);
+    }
+    else if (v.how === 'auto') { delete p.lines; p.how = ''; adjustSid = null; }
     else if (v.how === 'count') {
       const k = parseInt(v.rows, 10);
       if (!(k > 0)) { toast('Enter how many rows the chart has.'); return; }
       p.lines = Array.from({ length: k + 1 }, (_, i) => +(i / k).toFixed(5)); p.how = 'count'; p.geo = geoSig(s); adjustSid = null;
-    } else {
-      delete p.lines; p.how = 'hand'; p.geo = geoSig(s); adjustSid = s.id;
+    } else if (v.how === 'hand') {
+      delete p.lines; delete p.steps; p.how = 'hand'; p.geo = geoSig(s); adjustSid = s.id; stepEdSid = null;
       toast(`Drag the highlighter onto row ${p.row} and the yellow grip to fit one row, then tap Done.`, 6000);
     }
-    const nn = gridRows(p); if (nn) p.row = clamp(p.row || 1, 1, nn);
+    const nn = lastRow(p); if (nn) p.row = clamp(p.row || 1, firstRow(p) || 1, nn);
     save(); renderKnit();
   }
 });
@@ -1209,7 +1363,9 @@ function refreshRows() {
   });
   const s = !$('bbar').hidden && P.st.sections.find(x => x.id === activeTab);
   if (s) {
-    const p = prog(s), n = gridRows(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = n && s.loop !== false && repCounter(s); $('bName').textContent = s.name + (rc ? ` · ${rc.name} ${rc.v}` : '');
+    const p = prog(s), n = lastRow(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = gridRows(p) && s.loop !== false && repCounter(s);
+    const st = hasSteps(p) && stepFor(p, p.row);
+    $('bName').textContent = s.name + (rc ? ` · ${rc.name} ${rc.v}` : '') + (st && st.from !== st.to ? ` · ${stepName(st)}` : '');
     const now = yarnsAt(s, p.row), nxt = n && p.row < n ? changeAt(s, p.row + 1) : null;
     $('bYarn').innerHTML = now.map(y => `<i style="background:${esc(y.c)}"></i>${esc(y.name)}`).join('');
     $('bWarn').hidden = !nxt; if (nxt) $('bWarn').textContent = 'Next row: ' + nxt;
