@@ -136,6 +136,7 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
     <button id="setHome" class="sm">Make this folder home</button>
   </div>
   <div id="crumbs" class="crumbs"></div>
+  <p id="fnote" class="muted" hidden style="font-size:14px;margin:0 0 8px"></p>
   <div id="files" class="list"><div class="empty">Connecting to Google Drive…</div></div>
   <div class="row" style="margin-top:10px"><button id="more" class="sm" hidden>Load more</button></div>
   <p id="acct" class="muted" style="margin-top:32px;font-size:14px"></p>
@@ -531,6 +532,33 @@ async function search() {
   } catch (e) { $('files').innerHTML = `<div class="empty">${esc(errText(e))}</div>`; }
 }
 let seen = new Set();
+// hide folders that hold nothing the app can open (no PDFs and no subfolders)
+async function folderHasPatterns(id) {
+  const r = await driveList(`'${id}' in parents and (mimeType = 'application/pdf' or mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/vnd.google-apps.shortcut')`, null, 1);
+  return r.files.length > 0;
+}
+const usable = new Map();
+let showAllFolders = (() => { try { return localStorage.getItem('pt-showall') === '1'; } catch (e) { return false; } })();
+async function pruneFolders() {
+  const rows = [...$('files').querySelectorAll('.item[data-kind=folder]')].filter(b => !b.dataset.checked);
+  const queue = rows.slice();
+  const worker = async () => { for (let b; (b = queue.shift());) {
+    const id = b.dataset.id;
+    if (!usable.has(id)) { try { usable.set(id, await folderHasPatterns(id)); } catch (e) { usable.set(id, true); } }
+    b.dataset.checked = '1'; b.dataset.empty = usable.get(id) ? '' : '1'; applyFolderFilter();
+  } };
+  await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
+}
+function applyFolderFilter() {
+  const empties = [...$('files').querySelectorAll('.item[data-empty="1"]')], n = empties.length, note = $('fnote');
+  empties.forEach(b => b.hidden = !showAllFolders);
+  note.hidden = !n;
+  if (n) {
+    note.innerHTML = `${showAllFolders ? 'Showing' : 'Hid'} ${n} folder${n > 1 ? 's' : ''} with no PDFs · <a href="#" id="fTog">${showAllFolders ? 'Hide' : 'Show'} ${n > 1 ? 'them' : 'it'}</a>`;
+    $('fTog').onclick = e => { e.preventDefault(); showAllFolders = !showAllFolders; try { localStorage.setItem('pt-showall', showAllFolders ? '1' : '0'); } catch (err) {} applyFolderFilter(); };
+  }
+  if ($('files').querySelector('.item') && !$('files').querySelector('.item:not([hidden])') && !$('noUse')) $('files').insertAdjacentHTML('afterbegin', '<div class="empty" id="noUse">Nothing here the app can open.</div>');
+}
 function showFiles(p, append) {
   const files = (p && p.files) || [];
   if (!append) seen = new Set();
@@ -541,6 +569,8 @@ function showFiles(p, append) {
   else $('files').innerHTML = html || '<div class="empty">No folders or PDFs here.</div>';
   pageToken = p && p.nextPageToken || null;
   $('more').hidden = !(pageToken && fresh.length);
+  if (!append) $('fnote').hidden = true;
+  pruneFolders();
 }
 $('files').addEventListener('click', e => {
   const b = e.target.closest('.item'); if (!b) return;
