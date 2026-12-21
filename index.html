@@ -259,6 +259,17 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 .sb::after{content:"";position:absolute;left:0;right:0;top:-8px;height:16px}
 .sl{position:absolute;left:4px;transform:translateY(3px);background:var(--coral);color:#fff;font:600 12px/1.6 Figtree,sans-serif;padding:0 6px;border-radius:4px;pointer-events:none;white-space:nowrap}
 .band{pointer-events:none}.band.adj{pointer-events:auto;outline:2px dashed var(--coral)}.band:not(.adj) .grip{display:none}
+.kwrap{position:relative}
+.kfloat{position:absolute;z-index:6;display:flex;flex-direction:column;max-height:72%;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.28);opacity:.95;overflow:hidden}
+.kfloat.c-tl{top:10px;left:10px}.kfloat.c-tr{top:10px;right:18px}.kfloat.c-bl{bottom:18px;left:10px}.kfloat.c-br{bottom:18px;right:18px}
+.kfloat.drag{opacity:.8;box-shadow:0 14px 40px rgba(0,0,0,.35)}
+.kfh{display:flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;cursor:grab;touch-action:none;background:var(--panel);border-bottom:1px solid var(--line)}
+.kfh b{flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kfh button{min-height:34px!important;padding:0 10px!important;font-size:13px!important;background:var(--bg)}
+.kfloat .kv,.kside .kv{max-height:none!important;overflow:auto;background:#fff}
+.kbody.side{display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:start}
+.kside{border-left:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+.kside .kv{padding:8px}
 .keyin{border-top:1px dashed var(--line);padding:6px 10px 10px}
 .keyin small{color:var(--soft)}
 #notesBox{margin-top:16px}
@@ -1030,6 +1041,26 @@ async function makeThumb() {
     P.st.thumb = cv.toDataURL('image/jpeg', .72); P.st.thumbSig = sig; save();
   } catch (e) {}
 }
+const kvw = s => { const k = s.keyView || (s.keyView = {}); if (k.show == null) k.show = true; if (!k.corner) k.corner = 'tr'; if (!k.size) k.size = 'm'; return k; };
+const KEY_W = { s: 150, m: 230, l: 340 };
+function bindFloat(card, s) {
+  const fl = card.querySelector('.kfloat'); if (!fl) return;
+  const wrap = card.querySelector('.kwrap'), head = fl.querySelector('.kfh'); let d = null;
+  head.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return; e.preventDefault(); head.setPointerCapture(e.pointerId);
+    const r = fl.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+    d = { x: e.clientX, y: e.clientY, l: r.left - w.left, t: r.top - w.top, w, fw: r.width, fh: r.height };
+    fl.style.left = d.l + 'px'; fl.style.top = d.t + 'px'; fl.style.right = fl.style.bottom = 'auto'; fl.classList.add('drag');
+  });
+  head.addEventListener('pointermove', e => { if (!d) return; fl.style.left = d.l + e.clientX - d.x + 'px'; fl.style.top = d.t + e.clientY - d.y + 'px'; });
+  const up = e => {
+    if (!d) return; const D = d; d = null;
+    // snap to the nearest corner
+    const cx = D.l + e.clientX - D.x + D.fw / 2, cy = D.t + e.clientY - D.y + D.fh / 2;
+    kvw(s).corner = (cy < D.w.height / 2 ? 't' : 'b') + (cx < D.w.width / 2 ? 'l' : 'r'); save(); renderKnit();
+  };
+  head.addEventListener('pointerup', up); head.addEventListener('pointercancel', up);
+}
 /* ---------- knit view ---------- */
 const views = new Map(); // sid -> {sec, layout, canvas, ink, band}
 function prog(s) {
@@ -1083,6 +1114,7 @@ function renderKnit() {
   $('tabs').innerHTML = narrow ? vis.map(s => `<button class="sm ${s.id === activeTab ? 'on' : ''}" data-sid="${esc(s.id)}">${esc(s.name)}</button>`).join('') : '';
   const show = narrow ? vis.filter(s => s.id === activeTab) : vis;
   views.clear();
+  const sideKey = ($('cards').clientWidth || window.innerWidth) >= 900;
   { const cur = show[0]; $('bbar').hidden = !(cur && (cur.type === 'chart' || cur.type === 'text')); }
   $('cards').innerHTML = show.length ? show.map(s => {
     const p = prog(s); const hasRows = s.type === 'chart' || s.type === 'text';
@@ -1090,16 +1122,21 @@ function renderKnit() {
     return `<article class="kc" data-sid="${esc(s.id)}">
       <div class="kh"><h4>${esc(s.name)}</h4>
         ${hasRows ? `<div class="rc"><button data-a="prev" aria-label="Back one row">−</button><b>Row ${p.row}</b><button data-a="next" aria-label="Next row">+</button></div>` : ''}
-        <div class="kx">${hasRows ? `<button class="sm" data-a="colors" title="Yarn colors">Yarns</button>` : ''}${hasRows ? `<button class="sm hlsw" data-a="hlc" aria-label="Highlighter colors" title="Highlighter colors" style="background:${esc(hlOf(s).c)}"></button>` : ''}<button class="sm" data-a="zo" aria-label="Zoom out">A−</button><button class="sm" data-a="zi" aria-label="Zoom in">A+</button><button class="sm" data-a="fit" aria-label="Fit to card and center">Fit</button>
+        <div class="kx">${key ? `<button class="sm ${kvw(s).show ? 'on' : ''}" data-a="key" aria-pressed="${kvw(s).show}">Key</button>` : ''}${hasRows ? `<button class="sm" data-a="colors" title="Yarn colors">Yarns</button>` : ''}${hasRows ? `<button class="sm hlsw" data-a="hlc" aria-label="Highlighter colors" title="Highlighter colors" style="background:${esc(hlOf(s).c)}"></button>` : ''}<button class="sm" data-a="zo" aria-label="Zoom out">A−</button><button class="sm" data-a="zi" aria-label="Zoom in">A+</button><button class="sm" data-a="fit" aria-label="Fit to card and center">Fit</button>
 <button class="sm" data-a="more" aria-label="Section options">⋯</button>
         ${adjustSid === s.id ? `<button class="sm pri" data-a="done">Done</button>` : ''}${stepEdSid === s.id ? `<button class="sm pri" data-a="stepsdone">Done</button>` : ''}</div>
       </div>
+      <div class="kbody${key && sideKey ? ' side' : ''}"><div class="kwrap">
       <div class="kv" data-v="main"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas>${hasRows ? `<div class="shade" data-s="top" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="shade" data-s="bot" ${p.on && s.dim !== false && hlOf(s).sh > 0 ? '' : 'hidden'}></div><div class="band" ${p.on ? '' : 'hidden'}><div class="grip" aria-label="Resize highlighter"></div></div>${s.type === 'text' ? '<div class="sted"></div>' : ''}` : ''}</div></div>
-      ${key ? `<div class="keyin"><small>${esc(key.name)}</small><div class="kv" data-v="key" data-kid="${esc(key.id)}" style="max-height:none"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas></div></div></div>` : ''}
+      ${key && !sideKey ? `<div class="kfloat c-${esc(kvw(s).corner)} s-${esc(kvw(s).size)}" ${kvw(s).show ? '' : 'hidden'}><div class="kfh" title="Drag to another corner"><b>${esc(key.name)}</b><button class="sm" data-a="ksz" aria-label="Key size">${{ s: 'S', m: 'M', l: 'L' }[kvw(s).size]}</button><button class="sm" data-a="kx" aria-label="Hide key">×</button></div><div class="kv" data-v="key" data-kid="${esc(key.id)}"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas></div></div></div>` : ''}
+      </div>
+      ${key && sideKey ? `<aside class="kside" ${kvw(s).show ? '' : 'hidden'}><div class="kfh"><b>${esc(key.name)}</b><button class="sm" data-a="kx" aria-label="Hide key">×</button></div><div class="kv" data-v="key" data-kid="${esc(key.id)}"><div class="stage"><canvas class="pg"></canvas><canvas class="ink"></canvas></div></div></aside>` : ''}
+      </div>
     </article>`;
   }).join('') : '<div class="empty">No sections are shown. Switch to “Set up sections” and turn one on.</div>';
   document.querySelectorAll('#cards .kc').forEach(card => {
     const s = P.st.sections.find(x => x.id === card.dataset.sid);
+    bindFloat(card, s);
     card.querySelectorAll('.kv').forEach(kv => {
       const sec = kv.dataset.v === 'key' ? P.st.sections.find(x => x.id === kv.dataset.kid) : s;
       const v = { sec, kv, card, isKey: kv.dataset.v === 'key' };
@@ -1114,7 +1151,11 @@ $('tabs').addEventListener('click', e => { const b = e.target.closest('button[da
 
 async function layoutView(v) {
   const s = v.sec, kv = v.kv;
-  const cardW = (v.isKey ? kv.parentElement.clientWidth - 20 : kv.clientWidth) || 500;
+  let cardW = kv.clientWidth || 500;
+  if (v.isKey) {
+    const fl = kv.closest('.kfloat'), wrap = kv.closest('.kwrap');
+    cardW = fl ? Math.min(KEY_W[kvw(v.card ? P.st.sections.find(x => x.id === v.card.dataset.sid) : s).size] || 230, (wrap ? wrap.clientWidth : 400) * .7) : (kv.closest('.kside') || kv.parentElement).clientWidth - 16;
+  }
   // the section's height-to-width ratio, so Fit can show all of it without scrolling
   const pw = Math.max(...s.crops.map(c => c.w * P.sizes[c.page].w)), ph = s.crops.reduce((t, c) => t + c.h * P.sizes[c.page].h, 0);
   let availH = 600;
@@ -1538,6 +1579,8 @@ $('cards').addEventListener('click', async e => {
   if (a === 'next' || a === 'prev') { stepRow(s, a === 'next' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); }); return; }
   if (a === 'hlc') { hlDialog(s); return; }
   if (a === 'colors') { colorsDialog(s); return; }
+  if (a === 'key' || a === 'kx') { kvw(s).show = a === 'key' ? !kvw(s).show : false; save(); renderKnit(); return; }
+  if (a === 'ksz') { const k = kvw(s); k.size = { s: 'm', m: 'l', l: 's' }[k.size]; save(); renderKnit(); return; }
   if (a === 'stepsdone') { stepEdSid = null; renderKnit(); toast(`${s.name}: ${prog(s).steps.length} rows`); return; }
   if (a === 'done') { adjustSid = null; renderKnit(); toast(`Highlighter set for row ${p.row}`); return; }
   if (a === 'hl') { p.on = !p.on; save(); renderKnit(); return; }
