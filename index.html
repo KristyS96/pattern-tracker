@@ -13,7 +13,8 @@
 <title>Pattern tracker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
-<style>
+<style>html,body,button,#bbar,#bbar *{touch-action:manipulation}
+
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#121615);--ink:light-dark(#1b1f1e,#e9eeec);--soft:light-dark(#5b6563,#9aa6a3);--panel:light-dark(#eef4f2,#1b2321);--line:light-dark(#d5e0dd,#2c3734);--teal:light-dark(#0f5c56,#5fc4b8);--teal-ink:light-dark(#ffffff,#0b1614);--coral:#ff5a3c;--hl:rgba(255,214,0,.32)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -127,7 +128,8 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
   </div>
 
   <div id="auth"></div>
-  <h3>In progress</h3>
+  <div id="pickBar" hidden></div>
+  <h3 id="recentH">In progress</h3>
   <div id="recent" class="cards"><div class="empty">Loading your projects…</div></div>
 
   <h3>Browse Drive</h3>
@@ -180,6 +182,7 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
         <button id="pNext" class="sm">Page ›</button>
         <button id="autoCh" class="sm pri">Find charts on this page</button>
         <button id="toSecs" class="sm">Sections ↓</button>
+        <button id="patMenu" class="sm">Pattern ⋯</button>
         <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it.</span>
       </div>
       <div id="pgwrap"><canvas id="pgcv"></canvas></div>
@@ -192,6 +195,12 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
   </section>
 
 <style>
+#lib.picking #hero,#lib.picking #recentH,#lib.picking #recent,#lib.picking #auth{display:none}
+#pickBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;margin:6px 0 16px;border-radius:12px;background:var(--teal);color:var(--teal-ink)}
+#pickBar[hidden]{display:none}
+#pickBar b{flex:1 1 220px}
+#ttl.can{cursor:pointer}
+#ttl.can::after{content:" ✎";font-size:.7em;opacity:.6}
 #knit{padding:12px max(16px,2vw) 110px;max-width:1500px;margin:0 auto}
 .kh .rc{display:none}
 #cards{display:block!important}
@@ -311,6 +320,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let DEV = 'd' + uid8();
 try { DEV = localStorage.getItem('pt-dev') || DEV; localStorage.setItem('pt-dev', DEV); } catch (e) {}
 const COLORS = ['#e8452c', '#1f6feb', '#14866d', '#111111', '#ffd400'];
+const patName = d => (d && d.name && String(d.name).trim()) || niceName(d && d.title);
 const niceName = t => String(t || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
 const TYPES = { chart: 'Chart', text: 'Written instructions', key: 'Key / legend', notes: 'Notes' };
 
@@ -598,6 +608,7 @@ function showFiles(p, append) {
 $('files').addEventListener('click', e => {
   const b = e.target.closest('.item'); if (!b) return;
   if (b.dataset.kind === 'folder') { folderStack.push({ id: b.dataset.id, title: b.dataset.title }); listFolder(); }
+  else if (pickFor) pickedPdf({ id: b.dataset.id, title: b.dataset.title, modifiedTime: b.dataset.mod, size: +b.dataset.size || 0 });
   else openPattern({ id: b.dataset.id, title: b.dataset.title, modifiedTime: b.dataset.mod, size: +b.dataset.size || 0 });
 });
 $('crumbs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; folderStack = folderStack.slice(0, +b.dataset.i + 1); listFolder(); });
@@ -621,7 +632,7 @@ async function loadRecent() {
       const rows = (d.sections || []).filter(s => s.type === 'chart' || s.type === 'text').map(s => `${s.name} row ${(d.prog && d.prog[s.id] || {}).row || 0}`).slice(0, 2).join(' · ');
       const th = typeof d.thumb === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.thumb) ? `<img class="th" alt="" src="${d.thumb}">` : '<span class="th none">PDF</span>';
       recentDocs.set(d.fileId, d);
-      return `<div class="cw"><button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}">${th}<span><b>${esc(niceName(d.title))}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></span></button><button class="cx" data-rm="${esc(d.fileId)}" aria-label="Remove ${esc(niceName(d.title))} from In progress" title="Remove from In progress">×</button></div>`;
+      return `<div class="cw"><button class="card" data-id="${esc(d.fileId)}" data-title="${esc(d.title)}">${th}<span><b>${esc(patName(d))}</b><small>${secs ? `${secs} section${secs > 1 ? 's' : ''}${rows ? ' · ' + esc(rows) : ''}` : 'Not set up yet'}</small></span></button><button class="cx" data-rm="${esc(d.fileId)}" aria-label="Remove ${esc(patName(d))} from In progress" title="Remove from In progress">×</button></div>`;
     }).join('') : '<div class="empty">Nothing in progress yet. Open a pattern PDF below to start.</div>';
   } catch (e) { clearTimeout(timer); $('recent').innerHTML = `<div class="empty">Couldn’t load your projects: ${esc(e.message || e)}</div>`; }
 }
@@ -631,14 +642,14 @@ async function deletePatternData(id) {
 }
 async function removeFromProgress(id) {
   const d = recentDocs.get(id); if (!d) return;
-  const v = await dialog(`Remove “${niceName(d.title)}”?`, [
+  const v = await dialog(`Remove “${patName(d)}”?`, [
     { id: 'how', label: 'What should happen', type: 'select', value: 'hide', options: [['hide', 'Hide it, keep my setup'], ['delete', 'Delete my setup']] },
     { type: 'msg', text: 'Hiding keeps its sections, rows and markup, and it comes back when you open the PDF again. Deleting removes them. The PDF in your Google Drive isn’t touched either way.' }
   ], 'Remove');
   if (!v) return;
   try {
     if (v.how === 'delete') {
-      const ok = await dialog('Delete for good?', [{ type: 'msg', text: `Everything you set up for “${niceName(d.title)}” will be deleted on all your devices. This can’t be undone.` }], 'Delete');
+      const ok = await dialog('Delete for good?', [{ type: 'msg', text: `Everything you set up for “${patName(d)}” will be deleted on all your devices. This can’t be undone.` }], 'Delete');
       if (!ok) return;
       await deletePatternData(id);
       try { if ((JSON.parse(localStorage.getItem('pt-last') || '{}').open || {}).id === id) localStorage.setItem('pt-last', '{}'); } catch (e) {}
@@ -652,7 +663,7 @@ async function removeFromProgress(id) {
 }
 $('recent').addEventListener('click', e => {
   const x = e.target.closest('button[data-rm]'); if (x) { removeFromProgress(x.dataset.rm); return; }
-  const b = e.target.closest('.card[data-id]'); if (b) openPattern({ id: b.dataset.id, title: b.dataset.title });
+  const b = e.target.closest('.card[data-id]'); if (b) { if (pickFor) endPick(); openPattern({ id: b.dataset.id, title: b.dataset.title }); }
 });
 
 /* ---------- pattern state ---------- */
@@ -689,14 +700,14 @@ function saveInk(pg) {
   inkT[pg] = setTimeout(async () => { if (!db || !uid) return; try { await db.doc(`${inkPath()}/pg_${pg}`).set({ page: pg, strokes: P.ink[pg] || [], dev: DEV, at: Date.now() }); } catch (e) { toast('Couldn’t save markup: ' + (e.message || e)); } }, 700);
 }
 
-async function openPattern(file) {
+async function openPattern(file, opts = {}) {
   await ready;
   closePattern();
   P = { file, ink: {}, loaded: false };
   undoStack = []; selCrop = null; page = 1; activeTab = null;
   $('lib').hidden = true; $('pat').hidden = false; $('back').hidden = false;
   $('setup').hidden = true; $('knit').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
-  $('ttl').textContent = niceName(file.title);
+  $('ttl').textContent = niceName(file.title); $('ttl').classList.remove('can');
   $('status').hidden = false; $('status').textContent = 'Loading your saved sections…';
   window.scrollTo(0, 0);
   hotSave();
@@ -713,38 +724,56 @@ async function openPattern(file) {
     const s = await db.collection(`data/users/${uid}/ink/${file.id}`).get();
     const out = {}; s.docs.forEach(d => { const v = d.data(); if (v && v.page) out[v.page] = JSON.parse(JSON.stringify(v.strokes || [])); }); return out;
   })();
-  // pdf
-  let bytes = null;
-  try {
-    const c = await cacheGet(file.id);
-    if (c && (!file.modifiedTime || c.mod === file.modifiedTime)) bytes = c.bytes;
-    if (!bytes) {
-      $('status').textContent = 'Downloading the PDF from Google Drive…';
-      bytes = await driveDownload(file.id, (got, total) => { if (P === mine) $('status').textContent = `Downloading the PDF from Google Drive… ${(got / 1048576).toFixed(1)}${total ? ' of ' + (total / 1048576).toFixed(1) : ''} MB`; });
-      if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error('That file isn’t a PDF.');
-      cachePut(file.id, { bytes, mod: file.modifiedTime || '' });
+  // saved state first: it lists the PDFs that make up this pattern
+  try { P.st = await stP; P.ink = await inkP; }
+  catch (e) { P.st = blankState(file); $('status').textContent = 'Couldn’t load your saved progress. Check your connection and open it again.'; return; }
+  if (P !== mine) return;
+  $('ttl').textContent = patName(P.st);
+  if (opts.add) {
+    P.st.files = (P.st.files || []).filter(f => f.id !== opts.add.id && f.id !== file.id).concat([opts.add]);
+    P.saved = true; P.loaded = true; save(); P.loaded = false;
+  }
+  const parts = [file, ...(P.st.files || [])], docs = [];
+  for (let i = 0; i < parts.length; i++) {
+    const f = parts[i];
+    const lab = parts.length > 1 ? `“${niceName(f.title)}” (${i + 1} of ${parts.length})` : 'the PDF';
+    let bytes = null;
+    try {
+      const c = await cacheGet(f.id);
+      if (c && (!f.modifiedTime || c.mod === f.modifiedTime)) bytes = c.bytes;
+      if (!bytes) {
+      $('status').textContent = `Downloading ${lab} from Google Drive…`;
+      bytes = await driveDownload(f.id, (got, total) => { if (P === mine) $('status').textContent = `Downloading ${lab} from Google Drive… ${(got / 1048576).toFixed(1)}${total ? ' of ' + (total / 1048576).toFixed(1) : ''} MB`; });
+      if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw new Error(`“${niceName(f.title)}” isn’t a PDF.`);
+      cachePut(f.id, { bytes, mod: f.modifiedTime || '' });
+      }
+      if (P !== mine) return;
+      $('status').textContent = `Reading ${lab}…`;
+      docs.push(await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise);
+    } catch (e) {
+      if (P !== mine) return;
+      $('status').innerHTML = `${esc(errText(e))}<br><br><a href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view">Open “${esc(niceName(f.title))}” in Google Drive</a>` +
+        (i ? `<br><br><button class="sm" id="dropPart">Take “${esc(niceName(f.title))}” out of this pattern</button>` : '');
+      const dp = $('dropPart'); if (dp) dp.onclick = () => dropPart(file, i);
+      return;
     }
-  } catch (e) {
-    if (P !== mine) return;
-    $('status').innerHTML = `${esc(errText(e))}<br><br><a href="https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view">Open it in Google Drive</a>`;
-    return;
   }
   if (P !== mine) return;
-  $('status').textContent = 'Reading the PDF…';
+  P.parts = []; P.pageMap = [null];
+  docs.forEach((d, i) => { P.parts.push({ file: parts[i], first: P.pageMap.length, n: d.numPages }); for (let k = 1; k <= d.numPages; k++) P.pageMap.push([d, k]); });
+  P.pdf = { numPages: P.pageMap.length - 1, getPage: n => { const m = P.pageMap[n]; return m ? m[0].getPage(m[1]) : Promise.reject(new Error('No page ' + n)); } };
   try {
-    P.pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
     P.sizes = [];
     for (let i = 1; i <= P.pdf.numPages; i++) { const pg = await P.pdf.getPage(i); const vp = pg.getViewport({ scale: 1 }); P.sizes[i] = { w: vp.width, h: vp.height }; }
   } catch (e) { $('status').textContent = 'This PDF couldn’t be read: ' + (e.message || e); return; }
-  try { P.st = await stP; P.ink = await inkP; }
-  catch (e) { P.st = blankState(file); toast('Couldn’t load saved progress; changes won’t save until it loads.'); return; }
   if (P !== mine) return;
   P.st.title = file.title;
   if (P.st.archived) { delete P.st.archived; P.saved = true; setTimeout(save, 0); }
   await prefsP;
   P.loaded = true;
   $('notes').value = P.st.notes || '';
-  $('status').hidden = true; $('modes').hidden = false;
+  $('status').hidden = true; $('modes').hidden = false; $('ttl').classList.add('can');
+  if (opts.add) { const pt = P.parts[P.parts.length - 1]; page = pt.first; setMode('setup'); subscribe(); makeThumb(); toast(`Added “${niceName(pt.file.title)}” as ${pt.n > 1 ? `pages ${pt.first}–${pt.first + pt.n - 1}` : `page ${pt.first}`}`); return; }
   setMode(P.st.sections.length ? 'knit' : 'setup');
   subscribe(); makeThumb();
 }
@@ -768,7 +797,7 @@ function subscribe() {
 function closePattern() { unsubs.forEach(f => { try { f(); } catch (e) {} }); unsubs = []; pageCache.clear(); P = null; }
 $('back').onclick = () => {
   closePattern(); $('bbar').hidden = true; $('mkBtn').hidden = true; $('pat').hidden = true; $('lib').hidden = false; $('back').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
-  $('ttl').textContent = 'Pattern tracker'; hotSave(); loadRecent();
+  $('ttl').textContent = 'Pattern tracker'; $('ttl').classList.remove('can'); hotSave(); loadRecent();
 };
 
 /* ---------- page rendering ---------- */
@@ -800,10 +829,73 @@ $('mSetup').onclick = () => setMode('setup');
 $('mKnit').onclick = () => { if (!P.st.sections.length) { toast('Crop at least one section first.'); return; } setMode('knit'); };
 function rerender() { if (!P || !P.loaded) return; if (mode === 'setup') { drawSetupPage(); renderSecList(); } else renderKnit(); }
 
+/* ---------- pattern menu: rename, combine PDFs ---------- */
+let pickFor = null;
+async function patternMenu() {
+  if (!P || !P.loaded) return;
+  const last = P.parts.length > 1 ? P.parts[P.parts.length - 1] : null;
+  const v = await dialog(patName(P.st), [
+    { id: 'name', label: 'Name', value: patName(P.st) },
+    { type: 'msg', text: P.parts.length > 1 ? `Made from ${P.parts.length} PDFs: ${P.parts.map(x => niceName(x.file.title)).join(', ')}.` : 'Add another PDF, like next week’s KAL clue, and its pages go after this one’s.' },
+    { id: 'add', type: 'button', label: '+ Add a PDF to this pattern' },
+    ...(last ? [{ id: 'drop', type: 'button', label: `Take out “${niceName(last.file.title)}”`, danger: true }] : [])
+  ]);
+  if (!v) return;
+  if (v.__btn === 'add') return startPick();
+  if (v.__btn === 'drop') return dropPart(P.file, P.parts.length - 1);
+  const name = String(v.name || '').trim();
+  P.st.name = name && name !== niceName(P.st.title) ? name.slice(0, 80) : '';
+  if (!P.st.name) delete P.st.name;
+  $('ttl').textContent = patName(P.st); P.saved = true; save(); toast('Renamed');
+}
+function startPick() {
+  pickFor = { file: P.file, name: patName(P.st) };
+  $('bbar').hidden = true; $('mkBtn').hidden = true; $('pat').hidden = true; $('back').hidden = true; $('modes').hidden = true; $('tools').hidden = true;
+  $('ttl').classList.remove('can');
+  closePattern();
+  $('lib').hidden = false; $('lib').classList.add('picking');
+  const bar = $('pickBar'); bar.hidden = false;
+  bar.innerHTML = `<b>Pick a PDF to add to “${esc(pickFor.name)}”</b><button class="sm" id="pickNo">Cancel</button>`;
+  $('pickNo').onclick = () => { const f = pickFor.file; endPick(); openPattern(f); };
+  window.scrollTo(0, 0);
+  if (!$('files').querySelector('.item')) listFolder();
+}
+function endPick() { pickFor = null; $('lib').classList.remove('picking'); $('pickBar').hidden = true; }
+async function pickedPdf(f) {
+  const to = pickFor;
+  if (f.id === to.file.id) { toast('That’s already the first PDF in this pattern.'); return; }
+  const ok = await dialog('Add this PDF?', [{ type: 'msg', text: `“${niceName(f.title)}” will be added to the end of “${to.name}”. Your sections and rows stay as they are.` }], 'Add');
+  if (!ok) return;
+  endPick(); openPattern(to.file, { add: f });
+}
+async function dropPart(file, i) {
+  const live = P && P.loaded && P.file.id === file.id;
+  if (live && i !== P.parts.length - 1) return;
+  const pt = live ? P.parts[i] : null, name = niceName(((P && P.st && P.st.files) || [])[i - 1]?.title || 'this PDF');
+  const hit = pt ? P.st.sections.filter(s => s.crops.some(c => c.page >= pt.first)) : [];
+  const ok = await dialog(`Take out “${name}”?`, [{ type: 'msg', text: (hit.length ? `${hit.length === 1 ? 'The section' : 'These sections'} on its pages will be removed too: ${hit.map(s => s.name).join(', ')}. ` : '') + 'The PDF stays in your Google Drive.' }], 'Take out');
+  if (!ok || !P || P.file.id !== file.id) return;
+  const keep = (P.st.files || []).slice(0, i - 1);
+  if (pt) {
+    P.st.sections.forEach(s => { s.crops = s.crops.filter(c => c.page < pt.first); });
+    const gone = new Set(P.st.sections.filter(s => !s.crops.length).map(s => s.id));
+    P.st.sections = P.st.sections.filter(s => !gone.has(s.id));
+    P.st.sections.forEach(s => { if (gone.has(s.keyId)) delete s.keyId; });
+    gone.forEach(id => { if (P.st.prog) delete P.st.prog[id]; });
+    for (let pg = pt.first; pg < pt.first + pt.n; pg++) if ((P.ink[pg] || []).length) { P.ink[pg] = []; saveInk(pg); }
+  }
+  P.st.files = keep; P.saved = true; P.loaded = true; save();
+  clearTimeout(saveT); if (db && uid) { try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) {} }
+  toast(`Took out “${name}”`); openPattern(file);
+}
+$('patMenu').onclick = patternMenu;
+$('ttl').onclick = () => { if ($('ttl').classList.contains('can')) patternMenu(); };
+
 /* ---------- setup: page view with crops ---------- */
 async function drawSetupPage() {
   const n = P.pdf.numPages; page = clamp(page, 1, n);
-  $('pNum').textContent = `Page ${page} of ${n}`;
+  const part = P.parts && P.parts.length > 1 && P.parts.find(x => page >= x.first && page < x.first + x.n);
+  $('pNum').textContent = `Page ${page} of ${n}` + (part ? ` · ${niceName(part.file.title)}` : '');
   $('pPrev').disabled = page <= 1; $('pNext').disabled = page >= n;
   const wrap = $('pgwrap'), cv = $('pgcv');
   const W = wrap.clientWidth || 800, dpr = window.devicePixelRatio || 1;
@@ -1974,6 +2066,13 @@ $('sws').addEventListener('click', e => { const b = e.target.closest('.sw'); if 
 let rzT, lastW = window.innerWidth;
 const ro = new ResizeObserver(() => { clearTimeout(rzT); rzT = setTimeout(() => { if (Math.abs(window.innerWidth - lastW) < 2) return; lastW = window.innerWidth; rerender(); }, 200); });
 ro.observe(document.body);
+{ let lastTap = 0;
+  $('bbar').addEventListener('touchend', e => {
+    const b = e.target.closest('button'); const now = Date.now();
+    if (b && now - lastTap < 400) { e.preventDefault(); b.click(); }
+    lastTap = now;
+  }, { passive: false });
+}
 function hotSave() { lsSet('pt-last', P ? { open: { id: P.file.id, title: P.file.title, modifiedTime: P.file.modifiedTime }, mode } : {}); }
 function renderAuth() {
   const a = $('auth');
