@@ -730,7 +730,7 @@ async function openPattern(file, opts = {}) {
   if (P !== mine) return;
   $('ttl').textContent = patName(P.st);
   if (opts.add) {
-    P.st.files = (P.st.files || []).filter(f => f.id !== opts.add.id && f.id !== file.id).concat([opts.add]);
+    P.st.files = (P.st.files || []).filter(f => f.id !== opts.add.id && f.id !== file.id).concat([{ ...opts.add, fresh: true }]);
     P.saved = true; P.loaded = true; save(); P.loaded = false;
   }
   const parts = [file, ...(P.st.files || [])], docs = [];
@@ -754,13 +754,24 @@ async function openPattern(file, opts = {}) {
       if (P !== mine) return;
       $('status').innerHTML = `${esc(errText(e))}<br><br><a href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view">Open “${esc(niceName(f.title))}” in Google Drive</a>` +
         (i ? `<br><br><button class="sm" id="dropPart">Take “${esc(niceName(f.title))}” out of this pattern</button>` : '');
-      const dp = $('dropPart'); if (dp) dp.onclick = () => dropPart(file, i);
+      const dp = $('dropPart'); if (dp) dp.onclick = () => dropFailed(f);
       return;
     }
   }
   if (P !== mine) return;
-  P.parts = []; P.pageMap = [null];
-  docs.forEach((d, i) => { P.parts.push({ file: parts[i], first: P.pageMap.length, n: d.numPages }); for (let k = 1; k <= d.numPages; k++) P.pageMap.push([d, k]); });
+  P.parts = parts.map((f, i) => ({ file: f, doc: docs[i], keys: Array.from({ length: docs[i].numPages }, (_, k) => f.id + ':' + (k + 1)) }));
+  P.allKeys = P.parts.flatMap(x => x.keys);
+  const have = new Set(P.allKeys), fresh = new Set(P.parts.filter(x => x.file.fresh).flatMap(x => x.keys));
+  const before = Array.isArray(P.st.pages) ? P.st.pages.slice() : P.allKeys.filter(k => !fresh.has(k)); // older saves: every page, in order
+  let layout = before.filter(k => have.has(k));
+  if (fresh.size) { const nk = [...fresh].filter(k => !layout.includes(k)); P.addedAt = layout.length + 1; P.addedN = nk.length; layout = layout.concat(nk); (P.st.files || []).forEach(f => delete f.fresh); }
+  if (!layout.length) layout = P.allKeys.slice();
+  if (!Array.isArray(P.st.pages) || layout.join('|') !== P.st.pages.join('|')) {
+    if (Array.isArray(P.st.pages)) await applyLayout(before, layout);
+    P.st.pages = layout; P.layoutChanged = true;
+  }
+  const byKey = new Map(P.parts.flatMap(x => x.keys.map((k, j) => [k, [x.doc, j + 1, x.file]])));
+  P.pageMap = [null, ...P.st.pages.map(k => byKey.get(k))];
   P.pdf = { numPages: P.pageMap.length - 1, getPage: n => { const m = P.pageMap[n]; return m ? m[0].getPage(m[1]) : Promise.reject(new Error('No page ' + n)); } };
   try {
     P.sizes = [];
@@ -773,7 +784,9 @@ async function openPattern(file, opts = {}) {
   P.loaded = true;
   $('notes').value = P.st.notes || '';
   $('status').hidden = true; $('modes').hidden = false; $('ttl').classList.add('can');
-  if (opts.add) { const pt = P.parts[P.parts.length - 1]; page = pt.first; setMode('setup'); subscribe(); makeThumb(); toast(`Added “${niceName(pt.file.title)}” as ${pt.n > 1 ? `pages ${pt.first}–${pt.first + pt.n - 1}` : `page ${pt.first}`}`); return; }
+  if (P.layoutChanged && (P.saved || P.st.sections.length)) { P.saved = true; save(); }
+  if (opts.add && P.addedN) { page = P.addedAt; setMode('setup'); subscribe(); makeThumb(); toast(`Added “${niceName(opts.add.title)}” as ${P.addedN > 1 ? `pages ${P.addedAt}–${P.addedAt + P.addedN - 1}` : `page ${P.addedAt}`}`); return; }
+  if (opts.page) { page = clamp(opts.page, 1, P.pdf.numPages); setMode('setup'); subscribe(); makeThumb(); if (opts.msg) toast(opts.msg); return; }
   setMode(P.st.sections.length ? 'knit' : 'setup');
   subscribe(); makeThumb();
 }
@@ -783,6 +796,7 @@ function subscribe() {
     const u1 = db.doc(docPath()).onSnapshot(s => {
       if (!P || !s.exists) return; const d = s.data();
       if (d.dev !== DEV && (d.rev || 0) > (P.st.rev || 0) && (d.updatedAt || 0) > (P.st.updatedAt || 0)) {
+        if ((d.pages || []).join('|') !== (P.st.pages || []).join('|') || (d.files || []).map(f => f.id).join('|') !== (P.st.files || []).map(f => f.id).join('|')) { const f = P.file; toast('Pages changed on your other device'); openPattern(f, mode === 'setup' ? { page } : {}); return; }
         P.st = { ...P.st, ...JSON.parse(JSON.stringify(d)) }; $('notes').value = P.st.notes || ''; rerender(); toast('Updated from your other device');
       }
     }, () => {});
@@ -833,16 +847,28 @@ function rerender() { if (!P || !P.loaded) return; if (mode === 'setup') { drawS
 let pickFor = null;
 async function patternMenu() {
   if (!P || !P.loaded) return;
-  const last = P.parts.length > 1 ? P.parts[P.parts.length - 1] : null;
+  const keys = P.st.pages, hidden = P.allKeys.filter(k => !keys.includes(k));
+  const btns = [{ id: 'add', type: 'button', label: '+ Add a PDF to this pattern' }];
+  if (mode === 'setup' && keys.length > 1) btns.push({ id: 'page', type: 'button', label: `Take out page ${page}`, danger: true });
+  if (P.parts.length > 1) P.parts.forEach((x, i) => {
+    if (x.keys.some(k => keys.includes(k)) && keys.some(k => !x.keys.includes(k))) btns.push({ id: 'pdf' + i, type: 'button', label: `Take out “${niceName(x.file.title)}”`, danger: true });
+  });
+  if (hidden.length) btns.push({ id: 'restore', type: 'button', label: `Bring back ${hidden.length} taken-out page${hidden.length > 1 ? 's' : ''}` });
   const v = await dialog(patName(P.st), [
     { id: 'name', label: 'Name', value: patName(P.st) },
-    { type: 'msg', text: P.parts.length > 1 ? `Made from ${P.parts.length} PDFs: ${P.parts.map(x => niceName(x.file.title)).join(', ')}.` : 'Add another PDF, like next week’s KAL clue, and its pages go after this one’s.' },
-    { id: 'add', type: 'button', label: '+ Add a PDF to this pattern' },
-    ...(last ? [{ id: 'drop', type: 'button', label: `Take out “${niceName(last.file.title)}”`, danger: true }] : [])
+    { type: 'msg', text: `${keys.length} page${keys.length > 1 ? 's' : ''}` + (P.parts.length > 1 ? ` from ${P.parts.length} PDFs: ${P.parts.map(x => niceName(x.file.title)).join(', ')}.` : '. Add another PDF, like next week’s KAL clue, and its pages go after these.') },
+    ...btns
   ]);
   if (!v) return;
-  if (v.__btn === 'add') return startPick();
-  if (v.__btn === 'drop') return dropPart(P.file, P.parts.length - 1);
+  const b = v.__btn || '';
+  if (b === 'add') return startPick();
+  if (b === 'page') return takeOut([keys[page - 1]], `page ${page}`, null, 'You can bring the page back from this menu later.');
+  if (b.startsWith('pdf')) {
+    const i = +b.slice(3), x = P.parts[i];
+    return takeOut(x.keys.filter(k => keys.includes(k)), `“${niceName(x.file.title)}”`, i ? (P.st.files || []).filter(f => f.id !== x.file.id) : null,
+      i ? 'The PDF stays in your Google Drive. To use it again, add it back.' : 'The PDF stays in your Google Drive, and you can bring its pages back from this menu.');
+  }
+  if (b === 'restore') return changeLayout(P.allKeys.slice(), null, `Brought back ${hidden.length} page${hidden.length > 1 ? 's' : ''}`, P.allKeys.indexOf(hidden[0]) + 1);
   const name = String(v.name || '').trim();
   P.st.name = name && name !== niceName(P.st.title) ? name.slice(0, 80) : '';
   if (!P.st.name) delete P.st.name;
@@ -868,25 +894,52 @@ async function pickedPdf(f) {
   if (!ok) return;
   endPick(); openPattern(to.file, { add: f });
 }
-async function dropPart(file, i) {
-  const live = P && P.loaded && P.file.id === file.id;
-  if (live && i !== P.parts.length - 1) return;
-  const pt = live ? P.parts[i] : null, name = niceName(((P && P.st && P.st.files) || [])[i - 1]?.title || 'this PDF');
-  const hit = pt ? P.st.sections.filter(s => s.crops.some(c => c.page >= pt.first)) : [];
-  const ok = await dialog(`Take out “${name}”?`, [{ type: 'msg', text: (hit.length ? `${hit.length === 1 ? 'The section' : 'These sections'} on its pages will be removed too: ${hit.map(s => s.name).join(', ')}. ` : '') + 'The PDF stays in your Google Drive.' }], 'Take out');
-  if (!ok || !P || P.file.id !== file.id) return;
-  const keep = (P.st.files || []).slice(0, i - 1);
-  if (pt) {
-    P.st.sections.forEach(s => { s.crops = s.crops.filter(c => c.page < pt.first); });
-    const gone = new Set(P.st.sections.filter(s => !s.crops.length).map(s => s.id));
+async function takeOut(rm, what, files, tail) {
+  const keys = P.st.pages, nums = rm.map(k => keys.indexOf(k) + 1).filter(n => n > 0);
+  const hit = P.st.sections.filter(s => s.crops.some(c => nums.includes(c.page)));
+  const lost = hit.filter(s => s.crops.every(c => nums.includes(c.page)));
+  const ink = nums.some(n => (P.ink[n] || []).length);
+  const msg = [
+    lost.length ? `${lost.length > 1 ? 'These sections' : 'This section'} will be deleted with ${lost.length > 1 ? 'their' : 'its'} rows: ${lost.map(s => s.name).join(', ')}.` : '',
+    hit.length > lost.length ? `${hit.filter(s => !lost.includes(s)).map(s => s.name).join(', ')} will keep ${hit.length - lost.length > 1 ? 'their' : 'its'} pieces from other pages.` : '',
+    ink ? 'Markup on those pages goes too.' : '', tail].filter(Boolean).join(' ');
+  const ok = await dialog(`Take out ${what}?`, [{ type: 'msg', text: msg }], 'Take out');
+  if (!ok || !P) return;
+  const left = keys.filter(k => !rm.includes(k));
+  await changeLayout(left, files, `Took out ${what}`, Math.min(nums[0] || 1, left.length));
+}
+async function applyLayout(oldKeys, newKeys) {
+  const pos = new Map(newKeys.map((k, i) => [k, i + 1])), to = n => pos.get(oldKeys[n - 1]) || 0;
+  P.st.sections.forEach(s => { s.crops = s.crops.filter(c => to(c.page)); s.crops.forEach(c => { c.page = to(c.page); }); });
+  const gone = new Set(P.st.sections.filter(s => !s.crops.length).map(s => s.id));
+  if (gone.size) {
     P.st.sections = P.st.sections.filter(s => !gone.has(s.id));
-    P.st.sections.forEach(s => { if (gone.has(s.keyId)) delete s.keyId; });
+    P.st.sections.forEach(s => { if (gone.has(s.keyId)) s.keyId = ''; if (gone.has(s.link)) s.link = ''; });
     gone.forEach(id => { if (P.st.prog) delete P.st.prog[id]; });
-    for (let pg = pt.first; pg < pt.first + pt.n; pg++) if ((P.ink[pg] || []).length) { P.ink[pg] = []; saveInk(pg); }
   }
-  P.st.files = keep; P.saved = true; P.loaded = true; save();
-  clearTimeout(saveT); if (db && uid) { try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) {} }
-  toast(`Took out “${name}”`); openPattern(file);
+  const ink = {}; Object.keys(P.ink || {}).forEach(pg => { const n = to(+pg); if (n && (P.ink[pg] || []).length) ink[n] = P.ink[pg]; });
+  const writes = [];
+  for (let pg = 1; pg <= Math.max(oldKeys.length, newKeys.length); pg++) {
+    if (JSON.stringify(P.ink[pg] || []) !== JSON.stringify(ink[pg] || []) && db && uid)
+      writes.push(db.doc(`${inkPath()}/pg_${pg}`).set({ page: pg, strokes: ink[pg] || [], dev: DEV, at: Date.now() }).catch(() => {}));
+  }
+  P.ink = ink; await Promise.all(writes);
+}
+async function changeLayout(newKeys, files, msg, toPage) {
+  const file = P.file;
+  if (Array.isArray(P.st.pages)) await applyLayout(P.st.pages, newKeys);
+  P.st.pages = newKeys; if (files) P.st.files = files;
+  P.saved = true; P.st.updatedAt = Date.now(); P.st.rev = (P.st.rev || 0) + 1; P.st.dev = DEV; clearTimeout(saveT);
+  if (db && uid) { try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) { toast('Couldn’t save the change: ' + (e.message || e)); return; } }
+  openPattern(file, { page: toPage || 1, msg });
+}
+async function dropFailed(f) {
+  if (!P || !P.st) return;
+  const ok = await dialog(`Take out “${niceName(f.title)}”?`, [{ type: 'msg', text: 'Sections and markup on its pages go too. The PDF stays in your Google Drive.' }], 'Take out');
+  if (!ok || !P) return;
+  const keys = Array.isArray(P.st.pages) ? P.st.pages.filter(k => !k.startsWith(f.id + ':')) : null;
+  if (keys) await changeLayout(keys, (P.st.files || []).filter(x => x.id !== f.id), `Took out “${niceName(f.title)}”`, 1);
+  else { P.st.files = (P.st.files || []).filter(x => x.id !== f.id); P.saved = true; P.loaded = true; save(); clearTimeout(saveT); if (db && uid) { try { await db.doc(docPath()).set(JSON.parse(JSON.stringify(P.st))); } catch (e) {} } openPattern(P.file); }
 }
 $('patMenu').onclick = patternMenu;
 $('ttl').onclick = () => { if ($('ttl').classList.contains('can')) patternMenu(); };
@@ -894,8 +947,8 @@ $('ttl').onclick = () => { if ($('ttl').classList.contains('can')) patternMenu()
 /* ---------- setup: page view with crops ---------- */
 async function drawSetupPage() {
   const n = P.pdf.numPages; page = clamp(page, 1, n);
-  const part = P.parts && P.parts.length > 1 && P.parts.find(x => page >= x.first && page < x.first + x.n);
-  $('pNum').textContent = `Page ${page} of ${n}` + (part ? ` · ${niceName(part.file.title)}` : '');
+  const pm = P.parts && P.parts.length > 1 && P.pageMap[page];
+  $('pNum').textContent = `Page ${page} of ${n}` + (pm ? ` · ${niceName(pm[2].title)}` : '');
   $('pPrev').disabled = page <= 1; $('pNext').disabled = page >= n;
   const wrap = $('pgwrap'), cv = $('pgcv');
   const W = wrap.clientWidth || 800, dpr = window.devicePixelRatio || 1;
