@@ -154,7 +154,12 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
 @media(max-width:980px){#setup{grid-template-columns:1fr}}
 @media(min-width:981px){#toSecs{display:none}}
 #pgbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
-#pgwrap{position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;background:#fff;user-select:none;-webkit-user-select:none}
+#pgscroll{overflow:auto;max-height:calc(100dvh - 150px);border:1px solid var(--line);border-radius:6px;background:#e9e9e9;overscroll-behavior:contain}
+#pgscroll.pan #pgwrap,#pgscroll.pan .crop{cursor:grab}
+.zg{display:inline-flex;gap:2px}.zg button{min-width:40px}
+#szPan[aria-pressed=true]{background:var(--teal);color:var(--teal-ink);border-color:var(--teal)}
+.dlgg{align-items:flex-end;flex-wrap:nowrap}.dlgg label{flex:1;min-width:0}.dlgg input{width:100%}
+#pgwrap{position:relative;overflow:hidden;touch-action:none;background:#fff;user-select:none;-webkit-user-select:none}
 #pgcv{display:block;width:100%;height:auto}
 .crop{position:absolute;border:2px solid var(--teal);background:color-mix(in srgb,var(--teal) 12%,transparent);cursor:move}
 .crop.sel{border-color:var(--coral);background:color-mix(in srgb,var(--coral) 12%,transparent)}
@@ -183,9 +188,10 @@ select,input[type=text],input[type=search],textarea{min-height:44px;font-size:16
         <button id="autoCh" class="sm pri">Find charts on this page</button>
         <button id="toSecs" class="sm">Sections ↓</button>
         <button id="patMenu" class="sm">Pattern ⋯</button>
-        <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it.</span>
+        <span class="zg"><button id="szOut" class="sm" aria-label="Zoom out">−</button><button id="szFit" class="sm" aria-label="Fit page">Fit</button><button id="szIn" class="sm" aria-label="Zoom in">+</button><button id="szPan" class="sm" aria-pressed="false">✋ Move</button></span>
+        <span class="muted" style="font-size:14px">Drag on the page to crop a section. Tap a box to move or resize it. Pinch or use + to zoom; turn on ✋ Move to scroll with one finger.</span>
       </div>
-      <div id="pgwrap"><canvas id="pgcv"></canvas></div>
+      <div id="pgscroll"><div id="pgwrap"><canvas id="pgcv"></canvas></div></div>
     </div>
     <aside id="side">
       <h3>Sections</h3>
@@ -333,6 +339,7 @@ function dialog(title, fields, okText = 'Save') {
     box.innerHTML = `<h3>${esc(title)}</h3>` + fields.map(f => f.type === 'select'
       ? `<label>${esc(f.label)}<select id="dl_${f.id}">${f.options.map(o => `<option value="${esc(o[0])}"${o[0] === f.value ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></label>`
       : f.type === 'msg' ? `<p style="margin:0">${esc(f.text)}</p>`
+      : f.type === 'group' ? `<div class="row dlgg">${f.fields.map(g => `<label>${esc(g.label)}<input type="text" inputmode="${g.num ? 'numeric' : 'text'}" id="dl_${g.id}" value="${esc(g.value || '')}" placeholder="${esc(g.ph || '')}"></label>`).join('')}${f.btn ? `<button type="button" class="sm" data-btn="${esc(f.btn.id)}" aria-label="${esc(f.btn.aria || f.btn.label)}" style="color:#c0392b;border-color:#e3a59c">${esc(f.btn.label)}</button>` : ''}</div>`
       : f.type === 'button' ? `<div class="row"><button type="button" class="sm" data-btn="${esc(f.id)}"${f.danger ? ' style="color:#c0392b;border-color:#e3a59c"' : ''}>${esc(f.label)}</button></div>`
       : `<label>${esc(f.label)}<input type="text" id="dl_${f.id}" value="${esc(f.value || '')}"></label>`).join('') +
       `<div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">${esc(okText)}</button></div>`;
@@ -340,8 +347,9 @@ function dialog(title, fields, okText = 'Save') {
     const first = box.querySelector('input,select'); first && first.focus();
     const done = v => { $('dlg').hidden = true; box.onsubmit = null; res(v); };
     $('dlNo').onclick = () => done(null);
-    box.querySelectorAll('button[data-btn]').forEach(b => b.onclick = () => done({ __btn: b.dataset.btn }));
-    box.onsubmit = e => { e.preventDefault(); const out = {}; fields.forEach(f => { if (f.id && f.type !== 'button') out[f.id] = $('dl_' + f.id).value; }); done(out); };
+    const collect = () => { const out = {}; fields.forEach(f => { if (f.type === 'group') f.fields.forEach(g => { out[g.id] = $('dl_' + g.id).value; }); else if (f.id && f.type !== 'button') out[f.id] = $('dl_' + f.id).value; }); return out; };
+    box.querySelectorAll('button[data-btn]').forEach(b => b.onclick = () => done({ ...collect(), __btn: b.dataset.btn }));
+    box.onsubmit = e => { e.preventDefault(); done(collect()); };
   });
 }
 
@@ -1060,15 +1068,53 @@ $('autoCh').onclick = async () => {
   toast(`Added ${fresh.length} chart${fresh.length > 1 ? 's' : ''}. Rename them in the Sections list.`, 4500);
 };
 $('toSecs').onclick = () => $('side').scrollIntoView({ behavior: 'smooth', block: 'start' });
+let sz = 1, szT = 0, panOn = false;
+// zoom the setup page, keeping the point (fx, fy) of the page under the screen point (ax, ay)
+function zoomSetup(z, fx, fy, ax, ay) {
+  const sc = $('pgscroll'), wrap = $('pgwrap'), r = sc.getBoundingClientRect();
+  if (ax == null) { ax = r.left + sc.clientWidth / 2; ay = r.top + sc.clientHeight / 2; }
+  if (fx == null) { const w = wrap.getBoundingClientRect(); fx = (ax - w.left) / w.width; fy = (ay - w.top) / w.height; }
+  sz = clamp(+z.toFixed(3), 1, 6); wrap.style.width = sz * 100 + '%';
+  const w = wrap.getBoundingClientRect();
+  sc.scrollLeft = fx * w.width - (ax - r.left); sc.scrollTop = fy * w.height - (ay - r.top);
+  $('szFit').textContent = sz === 1 ? 'Fit' : Math.round(sz * 100) + '%';
+  clearTimeout(szT); szT = setTimeout(sharpenSetup, 200);
+}
+async function sharpenSetup() {
+  if (!P || !P.loaded || mode !== 'setup') return;
+  const cv = $('pgcv'), need = $('pgwrap').clientWidth * (window.devicePixelRatio || 1), pg = page;
+  if (cv.width >= need * .95 && cv.width <= need * 1.6) return;
+  const bmp = await pageBitmap(pg, need); if (pg !== page || !P) return;
+  cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0);
+}
+$('szIn').onclick = () => zoomSetup(sz * 1.4);
+$('szOut').onclick = () => zoomSetup(sz / 1.4);
+$('szFit').onclick = () => { zoomSetup(1); $('pgscroll').scrollTo(0, 0); };
+$('szPan').onclick = () => { panOn = !panOn; $('szPan').setAttribute('aria-pressed', panOn); $('pgscroll').classList.toggle('pan', panOn); };
+$('pgscroll').addEventListener('wheel', e => { if (!e.ctrlKey || mode !== 'setup') return; e.preventDefault(); zoomSetup(sz * Math.exp(-e.deltaY * .01), null, null, e.clientX, e.clientY); }, { passive: false });
+['gesturestart', 'gesturechange'].forEach(t => $('pgscroll').addEventListener(t, e => e.preventDefault()));
 $('pPrev').onclick = () => { page--; selCrop = null; drawSetupPage(); };
 $('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
 
 { // crop drawing / moving / resizing
-  const wrap = $('pgwrap'); let drag = null;
+  const wrap = $('pgwrap'), sc = $('pgscroll'), pts = new Map(); let drag = null, pinch = null;
+  const cancel = () => {
+    if (!drag) return;
+    if (drag.kind === 'new') drag.r.remove(); else if (drag.c) { Object.assign(drag.c, drag.o); drawCropBoxes(); }
+    drag = null;
+  };
+  const twoInfo = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   const pt = e => { const r = wrap.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) }; };
   wrap.addEventListener('pointerdown', e => {
     if (!P || mode !== 'setup') return;
-    const p = pt(e); wrap.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); wrap.setPointerCapture(e.pointerId);
+    if (pts.size === 2) {
+      cancel(); const t = twoInfo(), w = wrap.getBoundingClientRect();
+      pinch = { d0: t.d, z0: sz, fx: (t.x - w.left) / w.width, fy: (t.y - w.top) / w.height }; return;
+    }
+    if (pts.size > 2 || pinch) return;
+    const p = pt(e);
+    if (panOn && !e.target.closest('.hd')) { drag = { kind: 'pan', x0: e.clientX, y0: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop, box: e.target.closest('.crop') }; return; }
     const hd = e.target.closest('.hd'), box = e.target.closest('.crop');
     if (hd && selCrop) { const c = findCrop(selCrop); drag = { kind: 'resize', hx: +hd.dataset.hx, hy: +hd.dataset.hy, c, o: { ...c } }; return; }
     if (box) {
@@ -1080,7 +1126,11 @@ $('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
     drag = { kind: 'new', p0: p, r };
   });
   wrap.addEventListener('pointermove', e => {
-    if (!drag) return; const p = pt(e);
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) { if (pts.size === 2) { const t = twoInfo(); zoomSetup(pinch.z0 * t.d / pinch.d0, pinch.fx, pinch.fy, t.x, t.y); } return; }
+    if (!drag) return;
+    if (drag.kind === 'pan') { drag.moved = drag.moved || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 6; sc.scrollLeft = drag.sl - (e.clientX - drag.x0); sc.scrollTop = drag.st - (e.clientY - drag.y0); return; }
+    const p = pt(e);
     if (drag.kind === 'new') {
       const x = Math.min(p.x, drag.p0.x), y = Math.min(p.y, drag.p0.y), w = Math.abs(p.x - drag.p0.x), h = Math.abs(p.y - drag.p0.y);
       Object.assign(drag.r.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' }); drag.cur = { x, y, w, h };
@@ -1092,8 +1142,11 @@ $('pNext').onclick = () => { page++; selCrop = null; drawSetupPage(); };
       drag.c.x = Math.min(x1, x2); drag.c.y = Math.min(y1, y2); drag.c.w = Math.max(.02, Math.abs(x2 - x1)); drag.c.h = Math.max(.01, Math.abs(y2 - y1)); drawCropBoxes();
     }
   });
-  const end = async () => {
+  const end = async e => {
+    pts.delete(e.pointerId);
+    if (pinch) { if (!pts.size) pinch = null; return; }
     if (!drag) return; const d = drag; drag = null;
+    if (d.kind === 'pan') { if (!d.moved && d.box) { selCrop = { sid: d.box.dataset.sid, ci: +d.box.dataset.ci }; drawCropBoxes(); } return; }
     if (d.kind === 'new') {
       d.r.remove();
       if (d.cur && d.cur.w > .03 && d.cur.h > .015) await newCrop({ page, ...round4(d.cur) });
@@ -1427,7 +1480,7 @@ async function findSteps(v, quiet) {
   if (!views.has(s.id)) return;
   if (!lines.length) { delete p.steps; p.how = 'none'; if (!quiet) toast(`Couldn’t find any text in ${s.name}. Use ⋯ to place the highlighter by hand.`, 5000); }
   else {
-    p.steps = stepsFromLines(lines); p.how = 'steps'; p.stSrc = src; delete p.lines;
+    p.steps = stepsFromLines(lines); p.how = 'steps'; p.stSrc = src; delete p.lines; p.repHints = repHints(lines);
     p.row = clamp(p.row || firstRow(p), firstRow(p), lastRow(p));
     const labeled = p.steps.some(x => x.label);
     if (!quiet) toast(labeled ? `Found rows ${firstRow(p)}–${lastRow(p)} in ${s.name}` : `Found ${p.steps.length} lines in ${s.name}${src === 'image' ? ' (scanned page)' : ''}`, 4000);
@@ -1627,7 +1680,10 @@ function goRow(s, target) {
   const p = prog(s), n = lastRow(p), from = p.row;
   const to = n ? clamp(target, firstRow(p) || 1, n) : Math.max(0, target);
   if (to === from) return;
-  stepRow(s, to - from); save(); refreshRows(); views.forEach(x => { if (!x.isKey) keepRowInView(x); });
+  const fb = blockAt(s, from);
+  stepRow(s, to - from); lastRep = null;
+  const tb = blockAt(s, prog(s).row); if (tb >= 0 && tb !== fb) setPass(s, tb, 1);
+  save(); refreshRows(); views.forEach(x => { if (!x.isKey) keepRowInView(x); });
   toast(`Row ${from} → row ${prog(s).row}`);
 }
 function gotoDialog(s) {
@@ -1636,11 +1692,13 @@ function gotoDialog(s) {
   box.innerHTML = `<h3>Go to a row</h3>
     <p class="muted" style="margin:0">${esc(s.name)} · you're on row ${p.row}${n ? ` of ${n}` : ''}</p>
     <label>Row number<input type="number" id="gRow" inputmode="numeric" min="${first}" ${n ? `max="${n}"` : ''} value="${p.row}" style="font-size:22px"></label>
+    ${blockAt(s, p.row) >= 0 ? `<div class="row"><span class="muted">${esc(repLabel(s, p.row))} of rows ${repsOf(s)[blockAt(s, p.row)].from}–${repsOf(s)[blockAt(s, p.row)].to}</span><button type="button" id="gRepDone">Done repeating → row ${repsOf(s)[blockAt(s, p.row)].to + 1}</button></div>` : ''}
     <div class="row"><button type="button" id="gFirst">Reset to row ${first}</button>${n ? `<button type="button" id="gLast">Last row (${n})</button>` : ''}</div>
     <div class="row" style="justify-content:flex-end"><button type="button" id="dlNo">Cancel</button><button type="submit" class="pri">Go</button></div>`;
   const close = () => { $('dlg').hidden = true; box.onsubmit = null; };
   $('dlNo').onclick = close;
-  $('gFirst').onclick = () => { close(); goRow(s, first); };
+  $('gFirst').onclick = () => { close(); p.pass = {}; goRow(s, first); };
+  if ($('gRepDone')) $('gRepDone').onclick = () => { const i = blockAt(s, p.row), r = repsOf(s)[i]; close(); setPass(s, i, r.times || passOf(s, i)); goRow(s, r.to + 1); };
   if (n) $('gLast').onclick = () => { close(); goRow(s, n); };
   box.onsubmit = e => { e.preventDefault(); const r = parseInt($('gRow').value, 10); close(); if (!isNaN(r)) goRow(s, r); };
   $('dlg').hidden = false; const i = $('gRow'); i.focus(); i.select();
@@ -1686,14 +1744,99 @@ function repCounter(s) {
   return P.st.counters.find(c => c.id === s.repId) || P.st.counters.find(c => /repeat/i.test(c.name)) || P.st.counters[0] || null;
 }
 let lastLoop = null;
+const repsOf = s => (s.reps || []).filter(r => r.to > r.from);
+const passOf = (s, i) => (prog(s).pass || {})[i] || 1;
+const setPass = (s, i, n) => { const p = prog(s); (p.pass = p.pass || {})[i] = n; };
+const blockAt = (s, row) => repsOf(s).findIndex(r => row >= r.from && row <= r.to);
+let lastRep = null;
+// repeats inside a section: at the end of a repeat, go back to its first row until it's been done enough times
+function repStep(s, p, delta, first) {
+  const reps = repsOf(s); if (!reps.length || Math.abs(delta) !== 1) return false;
+  if (delta === 1) {
+    const i = reps.findIndex(r => p.row === r.to);
+    if (i >= 0) {
+      const r = reps[i], k = passOf(s, i);
+      if (!r.times || k < r.times) { setPass(s, i, k + 1); p.row = r.from; if (first) lastRep = { r, k: k + 1 }; return true; }
+      return false;
+    }
+    const j = reps.findIndex(r => p.row + 1 === r.from); if (j >= 0) setPass(s, j, 1);
+    return false;
+  }
+  const i = reps.findIndex(r => p.row === r.from);
+  if (i >= 0 && passOf(s, i) > 1) { const k = passOf(s, i) - 1; setPass(s, i, k); p.row = reps[i].to; if (first) lastRep = { r: reps[i], k, back: true }; return true; }
+  return false;
+}
+function repLabel(s, row) {
+  const i = blockAt(s, row); if (i < 0) return '';
+  const r = repsOf(s)[i], k = passOf(s, i);
+  return r.times ? `Repeat ${k} of ${r.times}` : `Repeat ${k}`;
+}
+function repNext(s, row) { // what the next tap does, when it's a repeat jump
+  const reps = repsOf(s), i = reps.findIndex(r => row === r.to); if (i < 0) return '';
+  const r = reps[i], k = passOf(s, i);
+  if (!r.times) return `Next: back to row ${r.from} (repeat ${k + 1}). Tap the row number when you’re done repeating.`;
+  return k < r.times ? `Next: back to row ${r.from} for repeat ${k + 1} of ${r.times}` : `Last repeat. Next: row ${r.to + 1}`;
+}
+function repHints(lines) {
+  const W = { once: 1, twice: 2, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  const txt = lines.map(l => l.text).join(' ').replace(/\s+/g, ' '), out = [];
+  const re = /rep(?:eat)?s?\.?\s+(?:from\s+)?(?:rows?|rnds?|rounds?)\s*(\d+)\s*(?:-|–|—|to|through|thru|and|&)\s*(\d+)([^.;:]{0,60})/gi;
+  let m;
+  while ((m = re.exec(txt))) {
+    const a = +m[1], b = +m[2], tail = m[3] || ''; if (!(b > a)) continue;
+    const t = tail.match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(more\s+)?(?:times?|x)\b/i) || tail.match(/\b(once|twice)\b/i) || tail.match(/\b(?:x\s*)(\d+)\b/i);
+    let times = 0;
+    if (t) { times = W[(t[1] || '').toLowerCase()] || +t[1] || 0; if (t[2] || /\bmore\b/i.test(tail.slice(0, (t.index || 0) + t[0].length))) times += 1; }
+    if (/\bmore\b/i.test(tail) && !times) times = 0;
+    if (!out.some(h => h.from === a && h.to === b)) out.push({ from: a, to: b, times, text: `Rows ${a}–${b}${times ? `, ${times} times in all` : ', until you’re done'}` });
+  }
+  return out.slice(0, 6);
+}
+async function repeatsDialog(s) {
+  const p = prog(s), first = firstRow(p) || 1, last = lastRow(p);
+  let reps = (s.reps || []).map(r => ({ ...r }));
+  const hints = (p.repHints || []).filter(h => !reps.some(r => r.from === h.from && r.to === h.to));
+  for (;;) {
+    const f = [{ type: 'msg', text: 'For lines like “Repeat rows 5–12 four times.” At the end of a repeat, the counter goes back to its first row until you’ve done it that many times, then carries on. Leave “times” blank to repeat until you say you’re done.' }];
+    reps.forEach((r, i) => f.push({ type: 'group', fields: [
+      { id: `f${i}`, label: 'From row', value: String(r.from || ''), num: true },
+      { id: `t${i}`, label: 'To row', value: String(r.to || ''), num: true },
+      { id: `n${i}`, label: 'Times', value: r.times ? String(r.times) : '', num: true, ph: 'until done' }],
+      btn: { id: `x${i}`, label: '×', aria: `Remove repeat ${i + 1}` } }));
+    if (hints.length) f.push({ type: 'msg', text: 'Found in the pattern:' });
+    hints.forEach((h, i) => f.push({ id: `h${i}`, type: 'button', label: `+ ${h.text}` }));
+    f.push({ id: 'add', type: 'button', label: reps.length ? '+ Add another repeat' : '+ Add a repeat' });
+    const v = await dialog(`Repeats in ${s.name}`, f, 'Save');
+    if (!v) return;
+    reps = reps.map((r, i) => ({ from: parseInt(v['f' + i], 10) || 0, to: parseInt(v['t' + i], 10) || 0, times: parseInt(v['n' + i], 10) || 0 }));
+    const b = v.__btn || '';
+    if (b === 'add') { const st = reps.length ? (reps[reps.length - 1].to || first) + 1 : first; reps.push({ from: st, to: last ? Math.min(st + 3, last) : st + 3, times: 2 }); continue; }
+    if (b[0] === 'x') { reps.splice(+b.slice(1), 1); continue; }
+    if (b[0] === 'h') { const h = hints.splice(+b.slice(1), 1)[0]; reps.push({ from: h.from, to: h.to, times: h.times }); continue; }
+    reps.sort((a, c) => a.from - c.from);
+    let bad = '';
+    reps.forEach((r, i) => {
+      if (bad) return;
+      if (!(r.from >= first) || !(r.to > r.from)) bad = `Repeat ${i + 1}: the “to” row has to come after the “from” row${first > 1 ? `, starting at row ${first} or later` : ''}.`;
+      else if (last && r.to > last) bad = `Repeat ${i + 1}: ${s.name} ends at row ${last}.`;
+      else if (r.times === 1) bad = `Repeat ${i + 1}: 1 time means no repeat. Use 2 or more, or leave it blank.`;
+      else if (i && r.from <= reps[i - 1].to) bad = 'Two repeats overlap. Each row can be in one repeat.';
+    });
+    if (bad) { toast(bad, 5000); continue; }
+    s.reps = reps; p.pass = {}; const bi = blockAt(s, p.row); if (bi >= 0) setPass(s, bi, 1);
+    save(); refreshRows(); toast(reps.length ? `${reps.length} repeat${reps.length > 1 ? 's' : ''} set for ${s.name}` : `No repeats in ${s.name}`);
+    return;
+  }
+}
 function stepRow(s, delta, seen = new Set()) {
   if (seen.has(s.id)) return; const first = !seen.size; seen.add(s.id);
   // charts and written rows both loop: past the last row, back to the first, counting a repeat
   const p = prog(s), n = gridRows(p), last = lastRow(p), start = firstRow(p) || 1, loops = last && s.loop !== false && first && Math.abs(delta) === 1;
-  if (loops && delta === 1 && p.row >= last) {
-    p.row = start; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
+  if (repStep(s, p, delta, first)) { /* handled by a repeat */ }
+  else if (loops && delta === 1 && p.row >= last) {
+    p.row = start; p.pass = {}; const c = repCounter(s); if (c) c.v++; lastLoop = { s, c, done: true }; renderCtrs();
   } else if (loops && delta === -1 && p.row <= start && repCounter(s) && repCounter(s).v > 0) {
-    p.row = last; const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
+    p.row = last; repsOf(s).forEach((r, i) => setPass(s, i, r.times || 1)); const c = repCounter(s); c.v--; lastLoop = { s, c, done: false }; renderCtrs();
   } else if (hasSteps(p)) p.row = clamp(p.row + delta, firstRow(p), lastRow(p));
   else p.row = n ? clamp(p.row + delta, 1, n) : Math.max(0, p.row + delta);
   P.st.sections.forEach(x => { if (x.link === s.id || s.link === x.id) stepRow(x, delta, seen); });
@@ -1721,7 +1864,7 @@ $('cards').addEventListener('click', async e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const card = b.closest('.kc'); const s = P.st.sections.find(x => x.id === card.dataset.sid); const p = prog(s);
   const a = b.dataset.a;
-  if (a === 'next' || a === 'prev') { stepRow(s, a === 'next' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); }); return; }
+  if (a === 'next' || a === 'prev') { stepRow(s, a === 'next' ? 1 : -1); if (lastRep) { const R = lastRep; lastRep = null; toast(`Repeat ${R.k}${R.r.times ? ` of ${R.r.times}` : ''} · row ${prog(s).row}`, 3500); } save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); }); return; }
   if (a === 'hlc') { hlDialog(s); return; }
   if (a === 'colors') { colorsDialog(s); return; }
   if (a === 'key' || a === 'kx') { kvw(s).show = a === 'key' ? !kvw(s).show : false; save(); renderKnit(); return; }
@@ -1760,9 +1903,11 @@ $('cards').addEventListener('click', async e => {
       { id: 'on', label: 'Row highlighter', type: 'select', value: p.on ? 'y' : 'n', options: [['y', 'Show'], ['n', 'Hide']] },
       { id: 'dim', label: 'Shade the rest of the section', type: 'select', value: s.dim !== false ? 'y' : 'n', options: [['y', 'Yes'], ['n', 'No']] },
       { id: 'dir', label: 'Rows read', type: 'select', value: s.dir, options: [['up', 'Bottom to top'], ['down', 'Top to bottom']] },
+      { type: 'button', id: 'reps', label: repsOf(s).length ? `Repeats inside this section (${repsOf(s).length})…` : 'Repeats inside this section…' },
       { type: 'button', id: 'del', label: 'Delete this section', danger: true }
     ]);
     if (!v) return;
+    if (v.__btn === 'reps') { repeatsDialog(s); return; }
     if (v.__btn === 'del') { if (await deleteSection(s)) { stepEdSid = adjustSid = null; renderKnit(); } return; }
     if (v.type !== s.type) {
       s.type = v.type; s.dir = s.type === 'chart' ? 'up' : 'down'; resetRows(s); stepEdSid = adjustSid = null;
@@ -1808,10 +1953,12 @@ function refreshRows() {
   if (s) {
     const p = prog(s), n = lastRow(p); $('bRow').textContent = 'Row ' + p.row + (n ? ' of ' + n : ''); const rc = lastRow(p) && s.loop !== false && repCounter(s);
     const st = hasSteps(p) && stepFor(p, p.row);
-    $('bName').textContent = s.name + (rc ? ` · ${rc.name} ${rc.v}` : '') + (st && st.from !== st.to ? ` · ${stepName(st)}` : '');
+    const rl = repLabel(s, p.row);
+    $('bName').textContent = s.name + (rl ? ` · ${rl}` : '') + (rc ? ` · ${rc.name} ${rc.v}` : '') + (st && st.from !== st.to ? ` · ${stepName(st)}` : '');
     const now = yarnsAt(s, p.row), nxt = n && p.row < n ? changeAt(s, p.row + 1) : null;
     $('bYarn').innerHTML = now.map(y => `<i style="background:${esc(y.c)}"></i>${esc(y.name)}`).join('');
-    $('bWarn').hidden = !nxt; if (nxt) $('bWarn').textContent = 'Next row: ' + nxt;
+    const rn = repNext(s, p.row), wn = [rn, nxt && 'Next row: ' + nxt].filter(Boolean).join(' · ');
+    $('bWarn').hidden = !wn; if (wn) $('bWarn').textContent = wn;
   }
 }
 
@@ -1820,7 +1967,8 @@ $('bMid').onclick = () => { const s = P && P.st.sections.find(x => x.id === acti
 ['bPrev', 'bNext'].forEach(id => $(id).onclick = () => {
   const s = P && P.st.sections.find(x => x.id === activeTab); if (!s) return;
   stepRow(s, id === 'bNext' ? 1 : -1); save(); refreshRows(); views.forEach(v => { if (!v.isKey) keepRowInView(v); });
-  if (lastLoop) {
+  if (lastRep) { const R = lastRep; lastRep = null; toast(R.back ? `Back to repeat ${R.k}${R.r.times ? ` of ${R.r.times}` : ''} · row ${R.r.to}` : `Repeat ${R.k}${R.r.times ? ` of ${R.r.times}` : ''} · back to row ${R.r.from}`, 4000); }
+  else if (lastLoop) {
     const L = lastLoop; lastLoop = null;
     toast(L.done ? `Repeat done${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''} · back to row ${prog(L.s).row}` : `Back to the last row${L.c ? ` · ${L.c.name}: ${L.c.v}` : ''}`, 5000);
   } else if (id === 'bNext') { const msg = changeAt(s, prog(s).row); if (msg) toast(`Row ${prog(s).row}: ${msg}`, 6000); }
